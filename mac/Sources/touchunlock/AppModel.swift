@@ -298,11 +298,21 @@ final class AppModel: ObservableObject {
     /// Starts the app that is in this one's place now, and ends this one.
     func restart() {
         guard let app = try? Updater.runningApp() else { return }
+        // A helper waits until this process is gone, then opens the app: opened while this
+        // one still runs, the system would only bring this one to the front.
         let relaunch = Process()
         relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
-        relaunch.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\"", app.path]
-        try? relaunch.run()
-        NSApp.terminate(nil)
+        relaunch.arguments = ["-c", "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.2; done; /usr/bin/open \"$0\"",
+                              app.path, String(getpid())]
+        do {
+            try relaunch.run()
+        } catch {
+            update = .failed("没能重新打开：\(error.localizedDescription)。请手动退出再打开")
+            return
+        }
+        // Not NSApp.terminate: with the update's sheet up, AppKit ignores it (0.2 stayed
+        // open, user 2026-12-09). There is nothing to save.
+        exit(0)
     }
 
     private static func message(_ error: Error) -> String {
