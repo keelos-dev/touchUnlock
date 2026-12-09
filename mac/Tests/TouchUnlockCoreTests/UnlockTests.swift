@@ -10,7 +10,8 @@ final class MockServer {
     private let queue = DispatchQueue(label: "mock-server")
     let port: UInt16
 
-    init(greeting: String, reply: @escaping (String) -> String) throws {
+    /// `giveUp`: a line the server sends by itself a moment after the greeting, before it hangs up.
+    init(greeting: String, giveUp: String? = nil, reply: @escaping (String) -> String) throws {
         listener = try NWListener(using: .tcp, on: .any)
         let ready = DispatchSemaphore(value: 0)
         listener.stateUpdateHandler = { state in
@@ -19,6 +20,12 @@ final class MockServer {
         listener.newConnectionHandler = { [queue] connection in
             connection.start(queue: queue)
             connection.send(content: Data((greeting + "\n").utf8), completion: .contentProcessed { _ in })
+            if let giveUp {
+                queue.asyncAfter(deadline: .now() + 0.3) {
+                    connection.send(content: Data((giveUp + "\n").utf8),
+                                    completion: .contentProcessed { _ in connection.cancel() })
+                }
+            }
             connection.receive(minimumIncompleteLength: 1, maximumLength: 512) { data, _, _, _ in
                 guard let data, let text = String(data: data, encoding: .ascii) else {
                     connection.cancel()
@@ -62,7 +69,7 @@ final class UnlockTests: XCTestCase {
     func testUnlockSucceedsWithPairedKey() throws {
         let key = P256.Signing.PrivateKey()
         let server = try verifyingServer(publicKey: key.publicKey)
-        XCTAssertNoThrow(try Unlock.run(target: server.target) { message in
+        XCTAssertNoThrow(try Unlock.run(target: server.target) { message, _ in
             try key.signature(for: message).rawRepresentation
         })
     }
@@ -70,7 +77,7 @@ final class UnlockTests: XCTestCase {
     func testUnpairedKeyGetsBadSignature() throws {
         let server = try verifyingServer(publicKey: P256.Signing.PrivateKey().publicKey)
         let other = P256.Signing.PrivateKey()
-        XCTAssertThrowsError(try Unlock.run(target: server.target) { message in
+        XCTAssertThrowsError(try Unlock.run(target: server.target) { message, _ in
             try other.signature(for: message).rawRepresentation
         }) { error in
             XCTAssertEqual(error as? TUError, TUError.server(code: "bad-signature"))
@@ -80,7 +87,7 @@ final class UnlockTests: XCTestCase {
     func testNotLockedDoesNotAskForSignature() throws {
         let server = try MockServer(greeting: "ERR not-locked") { _ in "OK" }
         var signCalls = 0
-        XCTAssertThrowsError(try Unlock.run(target: server.target) { _ in
+        XCTAssertThrowsError(try Unlock.run(target: server.target) { _, _ in
             signCalls += 1
             return Data()
         }) { error in
@@ -92,7 +99,7 @@ final class UnlockTests: XCTestCase {
     func testShortNonceIsProtocolError() throws {
         let server = try MockServer(greeting: "TU1 NONCE " + Data(count: 16).base64EncodedString()) { _ in "OK" }
         var signCalls = 0
-        XCTAssertThrowsError(try Unlock.run(target: server.target) { _ in
+        XCTAssertThrowsError(try Unlock.run(target: server.target) { _, _ in
             signCalls += 1
             return Data()
         }) { error in
@@ -107,16 +114,43 @@ final class UnlockTests: XCTestCase {
             received = true
             return "OK"
         }
-        XCTAssertThrowsError(try Unlock.run(target: server.target) { _ in throw TUError.cancelled }) { error in
+        XCTAssertThrowsError(try Unlock.run(target: server.target) { _, _ in throw TUError.cancelled }) { error in
             XCTAssertEqual(error as? TUError, TUError.cancelled)
         }
         Thread.sleep(forTimeInterval: 0.2)
         XCTAssertFalse(received)
     }
 
+    /// The PC was unlocked with its password while Touch ID was up on the Mac.
+    func testServerGivingUpCallsTheSignatureOff() throws {
+        let server = try MockServer(greeting: "TU1 NONCE " + nonce.base64EncodedString(),
+                                    giveUp: "ERR not-locked") { _ in "OK" }
+        let calledOff = DispatchSemaphore(value: 0)
+        XCTAssertThrowsError(try Unlock.run(target: server.target) { _, cancellation in
+            // stands for the Touch ID dialog: waits until it is taken away
+            cancellation.onCancel { calledOff.signal() }
+            XCTAssertEqual(calledOff.wait(timeout: .now() + 3), .success)
+            throw TUError.cancelled
+        }) { error in
+            XCTAssertEqual(error as? TUError, TUError.server(code: "not-locked"))
+        }
+    }
+
+    func testServerHangingUpCallsTheSignatureOff() throws {
+        let server = try MockServer(greeting: "TU1 NONCE " + nonce.base64EncodedString(), giveUp: "") { _ in "OK" }
+        let calledOff = DispatchSemaphore(value: 0)
+        XCTAssertThrowsError(try Unlock.run(target: server.target) { _, cancellation in
+            cancellation.onCancel { calledOff.signal() }
+            XCTAssertEqual(calledOff.wait(timeout: .now() + 3), .success)
+            throw TUError.cancelled
+        }) { error in
+            XCTAssertNotEqual(error as? TUError, TUError.cancelled)
+        }
+    }
+
     func testRefusedConnectionFailsWithinFiveSeconds() {
         let start = Date()
-        XCTAssertThrowsError(try Unlock.run(target: HostPort(host: "127.0.0.1", port: 1)) { _ in Data() })
+        XCTAssertThrowsError(try Unlock.run(target: HostPort(host: "127.0.0.1", port: 1)) { _, _ in Data() })
         XCTAssertLessThan(Date().timeIntervalSince(start), 5.5)
     }
 }

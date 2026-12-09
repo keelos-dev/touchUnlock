@@ -270,7 +270,8 @@ final class AppModel: ObservableObject {
     }
 
     /// `asked`: the user asked for it here. Otherwise the PC did (`woken`), and what is no
-    /// news to the user is not shown: the PC not locked after all, or not reachable.
+    /// news to the user is not shown: the PC not locked (any more), not reachable, or tired
+    /// of waiting for a Touch ID nobody gave.
     func unlock(asked: Bool = true) {
         guard !isWorking else { return }
         guard let target = paired, let blob = try? store.loadKey() else {
@@ -285,12 +286,14 @@ final class AppModel: ObservableObject {
         work.async {
             let result: Status
             do {
-                try Unlock.run(store: self.store) { message in
+                try Unlock.run(store: self.store) { message, cancellation in
                     DispatchQueue.main.async { self.status = .working(tr("请按 Touch ID")) }
-                    return try EnclaveKey.sign(message, blob: blob, reason: tr("解锁 Windows (\(shownName))"))
+                    return try EnclaveKey.sign(message, blob: blob, reason: tr("解锁 \(shownName)"),
+                                            cancellation: cancellation)
                 }
                 result = .done(tr("已解锁"))
-            } catch let error as TUError where !asked && (error.unreachable || error == TUError.server(code: "not-locked")) {
+            } catch let error as TUError where !asked && (error.unreachable || error == TUError.server(code: "not-locked")
+                                                       || error == TUError.server(code: "bad-request")) {
                 result = before
             } catch {
                 result = .failed(Self.message(error))

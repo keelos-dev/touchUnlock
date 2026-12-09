@@ -82,9 +82,12 @@ public enum EnclaveKey {
     }
 
     /// Signs with Touch ID and returns raw r‖s (64 bytes). `reason` is shown in the prompt.
-    public static func sign(_ message: Data, blob: Data, reason: String) throws -> Data {
+    /// `cancellation` takes the Touch ID dialog away when it is cancelled.
+    public static func sign(_ message: Data, blob: Data, reason: String,
+                            cancellation: SignCancellation? = nil) throws -> Data {
         let context = LAContext()
         context.localizedReason = reason
+        cancellation?.onCancel { context.invalidate() }
         let key = try load(blob: blob, context: context)
         do {
             return try key.signature(for: message).rawRepresentation
@@ -107,7 +110,7 @@ public enum EnclaveKey {
 
     private static func isCancellation(_ error: Error) -> Bool {
         let cancelCodes = [LAError.userCancel.rawValue, LAError.appCancel.rawValue,
-                           LAError.systemCancel.rawValue]
+                           LAError.systemCancel.rawValue, LAError.invalidContext.rawValue]
         var current: NSError? = error as NSError
         while let ns = current {
             if ns.domain == LAError.errorDomain, cancelCodes.contains(ns.code) {

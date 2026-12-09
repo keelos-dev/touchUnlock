@@ -342,9 +342,12 @@ let translations: [String: (en: String, ja: String)] = [
     "请按 Touch ID": (
         "Touch ID, please",
         "Touch ID に触れてください"),
-    "解锁 Windows (%@)": (
-        "unlock Windows (%@)",
-        "Windows (%@) のロックを解除"),
+    "解锁 %@": (
+        "unlock %@",
+        "%@ のロックを解除"),
+    "Windows 那边结束了这次解锁": (
+        "Windows ended this unlock",
+        "Windows 側でこのロック解除が打ち切られました"),
     "已解锁": (
         "Unlocked",
         "ロックを解除しました"),

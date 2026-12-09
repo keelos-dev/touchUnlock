@@ -7,7 +7,12 @@ final class LineConnection {
 
     private let connection: NWConnection
     private let queue = DispatchQueue(label: "touchunlock.connection")
+    // What arrived and is not read yet, guarded by `state`.
+    private let state = NSCondition()
     private var buffer = Data()
+    private var closed = false
+    private var closeReason: String?
+    private var activity: (() -> Void)?
 
     init(to target: HostPort) throws {
         guard let port = NWEndpoint.Port(rawValue: target.port) else {
@@ -51,6 +56,7 @@ final class LineConnection {
             connection.cancel()
             throw TUError(tr("连接失败：\(failure)。检查地址，以及 Windows 上的 touchUnlock 服务是否在运行"), unreachable: true)
         }
+        receiveLoop()
     }
 
     func sendLine(_ line: String) throws {
@@ -69,9 +75,41 @@ final class LineConnection {
         }
     }
 
+    /// Called (on the connection's queue) whenever the other side sends something or
+    /// hangs up. Used while Touch ID is up: a server that speaks then has given up.
+    var onActivity: (() -> Void)? {
+        get { state.lock(); defer { state.unlock() }; return activity }
+        set { state.lock(); activity = newValue; state.unlock() }
+    }
+
+    /// Keeps receiving into `buffer` until the connection ends.
+    private func receiveLoop() {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: Self.maxLineBytes) { [weak self] data, _, isComplete, error in
+            guard let self else { return }
+            self.state.lock()
+            if let data, !data.isEmpty {
+                self.buffer.append(data)
+            }
+            if isComplete || error != nil {
+                self.closed = true
+                self.closeReason = error?.localizedDescription
+            }
+            let handler = self.activity
+            let goOn = !self.closed
+            self.state.broadcast()
+            self.state.unlock()
+            handler?()
+            if goOn {
+                self.receiveLoop()
+            }
+        }
+    }
+
     /// Reads one line, without its `\n` or `\r\n`.
     func readLine(timeout: TimeInterval) throws -> String {
-        let deadline = DispatchTime.now() + timeout
+        let deadline = Date().addingTimeInterval(timeout)
+        state.lock()
+        defer { state.unlock() }
         while true {
             if let newline = buffer.firstIndex(of: 0x0A) {
                 var line = Data(buffer[..<newline])
@@ -87,26 +125,16 @@ final class LineConnection {
             guard buffer.count < Self.maxLineBytes else {
                 throw TUError.protocolError(tr("对方发来的行太长"))
             }
-
-            let done = DispatchSemaphore(value: 0)
-            var chunk: Data?
-            var failure: String?
-            connection.receive(minimumIncompleteLength: 1, maximumLength: Self.maxLineBytes) { data, _, _, error in
-                chunk = data
-                failure = error?.localizedDescription
-                done.signal()
-            }
-            if done.wait(timeout: deadline) == .timedOut {
-                connection.cancel()
-                throw TUError(tr("等待 Windows 回复超时（\(Int(timeout)) 秒）"))
-            }
-            guard let chunk, !chunk.isEmpty else {
-                if let failure {
-                    throw TUError(tr("连接被断开：\(failure)"))
+            if closed {
+                if let closeReason {
+                    throw TUError(tr("连接被断开：\(closeReason)"))
                 }
                 throw TUError(tr("连接被断开"))
             }
-            buffer.append(chunk)
+            if !state.wait(until: deadline) {
+                connection.cancel()
+                throw TUError(tr("等待 Windows 回复超时（\(Int(timeout)) 秒）"))
+            }
         }
     }
 }

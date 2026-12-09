@@ -16,6 +16,14 @@ Mac                                         Windows
  │ ◀──────────── "OK" | "ERR <code>"         │
 ```
 
+## 等待签名期间 Windows 放弃（2026-12-09）
+
+Mac 在等 Touch ID 的时候连接一直开着。这期间服务端只要**先说话或者断开**，Mac 就认为这次解锁被放弃了：关掉 Touch ID 对话框，不再发 `UNLOCK`。
+
+- Mac 这一半已实现（0.4 起）：收到 `ERR <code>` 按错误码处理，直接断开则提示「Windows 那边结束了这次解锁」。由唤醒广播触发的解锁遇到 `not-locked`、`bad-request` 时不提示。
+- Windows 这一半待实现：发出 nonce 后等 `UNLOCK` 行的这段时间里，如果控制台会话不再锁着（用户用密码登录了），**立即回 `ERR not-locked` 并断开**，不要等满 30 秒。做法例如把等待改成每 300 ms 超时一次的接收，间隙里查 `pairing::ConsoleLocked()`。
+- 现有服务端 30 秒超时后回 `ERR bad-request` 再断开，Mac 现在也会在那一刻关掉对话框。
+
 ## 字段
 
 | 项 | 规格 |

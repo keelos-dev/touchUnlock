@@ -82,13 +82,15 @@ func runCommand(_ arguments: [String]) throws {
         let blob = try store.loadKey()
         if let typed = rest.first {
             let target = try HostPort(parsing: typed)
-            try Unlock.run(target: target) { message in
-                try EnclaveKey.sign(message, blob: blob, reason: tr("解锁 Windows (\(target.host))"))
+            try Unlock.run(target: target) { message, cancellation in
+                try EnclaveKey.sign(message, blob: blob, reason: tr("解锁 \(target.host)"),
+                                        cancellation: cancellation)
             }
         } else {
             let name = try store.loadName() ?? store.loadHost().host
-            try Unlock.run(store: store) { message in
-                try EnclaveKey.sign(message, blob: blob, reason: tr("解锁 Windows (\(name))"))
+            try Unlock.run(store: store) { message, cancellation in
+                try EnclaveKey.sign(message, blob: blob, reason: tr("解锁 \(name)"),
+                                        cancellation: cancellation)
             }
         }
         print(tr("已解锁"))
