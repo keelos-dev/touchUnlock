@@ -1,0 +1,170 @@
+#include "provider.h"
+
+#include <shlwapi.h>
+
+#include <new>
+
+namespace tu {
+namespace {
+
+struct FieldDescriptor {
+    FieldId id;
+    CREDENTIAL_PROVIDER_FIELD_TYPE type;
+    const wchar_t* label;
+};
+
+constexpr FieldDescriptor kFields[kFieldCount] = {
+    {kFieldLabel, CPFT_LARGE_TEXT, L"Touch ID"},
+    {kFieldStatus, CPFT_SMALL_TEXT, L"Status"},
+};
+
+}  // namespace
+
+HRESULT Provider::Create(REFIID riid, void** ppv) {
+    auto* provider = new (std::nothrow) Provider();
+    if (provider == nullptr) {
+        return E_OUTOFMEMORY;
+    }
+    const HRESULT hr = provider->QueryInterface(riid, ppv);
+    provider->Release();
+    return hr;
+}
+
+Provider::Provider() { DllAddRef(); }
+
+Provider::~Provider() {
+    pipe_.Stop();  // no more callbacks after this
+    UnAdvise();
+    if (credential_ != nullptr) {
+        credential_->Release();
+    }
+    DllRelease();
+}
+
+IFACEMETHODIMP_(ULONG) Provider::AddRef() { return InterlockedIncrement(&refs_); }
+
+IFACEMETHODIMP_(ULONG) Provider::Release() {
+    const LONG refs = InterlockedDecrement(&refs_);
+    if (refs == 0) {
+        delete this;
+    }
+    return refs;
+}
+
+IFACEMETHODIMP Provider::QueryInterface(REFIID riid, void** ppv) {
+    if (ppv == nullptr) {
+        return E_POINTER;
+    }
+    if (riid == __uuidof(IUnknown) || riid == __uuidof(ICredentialProvider)) {
+        *ppv = static_cast<ICredentialProvider*>(this);
+        AddRef();
+        return S_OK;
+    }
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+}
+
+IFACEMETHODIMP Provider::SetUsageScenario(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus, DWORD) {
+    if (cpus != CPUS_UNLOCK_WORKSTATION) {
+        return E_NOTIMPL;  // logon, CredUI etc. are not supported
+    }
+    if (credential_ == nullptr) {
+        credential_ = new (std::nothrow) Credential();
+        if (credential_ == nullptr) {
+            return E_OUTOFMEMORY;
+        }
+    }
+    const bool started = pipe_.Start([this](PendingLogon&& logon) { OnLogonReceived(std::move(logon)); });
+    return started ? S_OK : E_FAIL;
+}
+
+IFACEMETHODIMP Provider::SetSerialization(const CREDENTIAL_PROVIDER_CREDENTIAL_SERIALIZATION*) {
+    return E_NOTIMPL;
+}
+
+IFACEMETHODIMP Provider::Advise(ICredentialProviderEvents* pcpe, UINT_PTR upAdviseContext) {
+    std::lock_guard lock(eventsMutex_);
+    if (events_ != nullptr) {
+        events_->Release();
+    }
+    events_ = pcpe;
+    if (events_ != nullptr) {
+        events_->AddRef();
+    }
+    adviseContext_ = upAdviseContext;
+    return S_OK;
+}
+
+IFACEMETHODIMP Provider::UnAdvise() {
+    std::lock_guard lock(eventsMutex_);
+    if (events_ != nullptr) {
+        events_->Release();
+        events_ = nullptr;
+    }
+    adviseContext_ = 0;
+    return S_OK;
+}
+
+IFACEMETHODIMP Provider::GetFieldDescriptorCount(DWORD* pdwCount) {
+    *pdwCount = kFieldCount;
+    return S_OK;
+}
+
+IFACEMETHODIMP Provider::GetFieldDescriptorAt(DWORD dwIndex,
+                                              CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR** ppcpfd) {
+    if (dwIndex >= kFieldCount || ppcpfd == nullptr) {
+        return E_INVALIDARG;
+    }
+    auto* fd = static_cast<CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR*>(CoTaskMemAlloc(sizeof(**ppcpfd)));
+    if (fd == nullptr) {
+        return E_OUTOFMEMORY;
+    }
+    ZeroMemory(fd, sizeof(*fd));
+    fd->dwFieldID = kFields[dwIndex].id;
+    fd->cpft = kFields[dwIndex].type;
+    const HRESULT hr = SHStrDupW(kFields[dwIndex].label, &fd->pszLabel);
+    if (FAILED(hr)) {
+        CoTaskMemFree(fd);
+        return hr;
+    }
+    *ppcpfd = fd;
+    return S_OK;
+}
+
+IFACEMETHODIMP Provider::GetCredentialCount(DWORD* pdwCount, DWORD* pdwDefault,
+                                            BOOL* pbAutoLogonWithDefault) {
+    const bool ready = credential_ != nullptr && credential_->HasPending();
+    *pdwCount = credential_ != nullptr ? 1 : 0;
+    *pdwDefault = ready ? 0 : CREDENTIAL_PROVIDER_NO_DEFAULT;
+    *pbAutoLogonWithDefault = ready ? TRUE : FALSE;
+    return S_OK;
+}
+
+IFACEMETHODIMP Provider::GetCredentialAt(DWORD dwIndex, ICredentialProviderCredential** ppcpc) {
+    if (dwIndex != 0 || ppcpc == nullptr || credential_ == nullptr) {
+        return E_INVALIDARG;
+    }
+    return credential_->QueryInterface(__uuidof(ICredentialProviderCredential),
+                                       reinterpret_cast<void**>(ppcpc));
+}
+
+void Provider::OnLogonReceived(PendingLogon&& logon) {
+    credential_->SetPending(std::move(logon));
+
+    ICredentialProviderEvents* events = nullptr;
+    UINT_PTR context = 0;
+    {
+        std::lock_guard lock(eventsMutex_);
+        events = events_;
+        context = adviseContext_;
+        if (events != nullptr) {
+            events->AddRef();
+        }
+    }
+    if (events != nullptr) {
+        events->CredentialsChanged(context);  // LogonUI re-queries GetCredentialCount
+        events->Release();
+    }
+}
+
+}  // namespace tu

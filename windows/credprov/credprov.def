@@ -1,0 +1,4 @@
+LIBRARY TouchUnlockCredProv
+EXPORTS
+    DllCanUnloadNow PRIVATE
+    DllGetClassObject PRIVATE

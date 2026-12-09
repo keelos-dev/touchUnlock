@@ -1,0 +1,131 @@
+#include "pipe_client.h"
+
+#include <optional>
+#include <vector>
+
+#include "protocol.h"
+
+namespace tu {
+namespace {
+
+constexpr DWORD kReconnectDelayMs = 1000;
+constexpr size_t kFieldCount = 3;  // user, domain, password
+
+// Parses "user\0domain\0password\0" (UTF-16). Wipes nothing; caller owns buffer.
+std::optional<PendingLogon> ParseMessage(const wchar_t* data, size_t chars) {
+    std::wstring fields[kFieldCount];
+    size_t field = 0;
+    size_t start = 0;
+    for (size_t i = 0; i < chars && field < kFieldCount; ++i) {
+        if (data[i] == L'\0') {
+            fields[field++].assign(data + start, i - start);
+            start = i + 1;
+        }
+    }
+    if (field != kFieldCount || fields[0].empty()) {
+        WipeString(fields[2]);
+        return std::nullopt;
+    }
+    PendingLogon logon;
+    logon.user = std::move(fields[0]);
+    logon.domain = std::move(fields[1]);
+    logon.password = std::move(fields[2]);
+    WipeString(fields[2]);
+    return logon;
+}
+
+// Only accept a pipe served from session 0 (services), so a process in a user
+// session cannot squat the pipe name and feed us credentials.
+bool IsServerTrusted(HANDLE pipe) {
+    ULONG sessionId = 0;
+    return GetNamedPipeServerSessionId(pipe, &sessionId) && sessionId == 0;
+}
+
+}  // namespace
+
+PipeClient::~PipeClient() { Stop(); }
+
+bool PipeClient::Start(Callback callback) {
+    if (thread_.joinable()) {
+        return true;
+    }
+    stopEvent_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (stopEvent_ == nullptr) {
+        return false;
+    }
+    callback_ = std::move(callback);
+    thread_ = std::thread(&PipeClient::Run, this);
+    return true;
+}
+
+void PipeClient::Stop() {
+    if (stopEvent_ != nullptr) {
+        SetEvent(stopEvent_);
+    }
+    if (thread_.joinable()) {
+        thread_.join();
+    }
+    if (stopEvent_ != nullptr) {
+        CloseHandle(stopEvent_);
+        stopEvent_ = nullptr;
+    }
+}
+
+void PipeClient::Run() {
+    for (;;) {
+        HANDLE pipe = CreateFileW(kPipeName, GENERIC_READ | FILE_WRITE_ATTRIBUTES, 0, nullptr,
+                                  OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+        if (pipe != INVALID_HANDLE_VALUE) {
+            DWORD mode = PIPE_READMODE_MESSAGE;
+            const bool usable = IsServerTrusted(pipe) &&
+                                SetNamedPipeHandleState(pipe, &mode, nullptr, nullptr);
+            const bool keepRunning = !usable || ReadMessages(pipe);
+            CloseHandle(pipe);
+            if (!keepRunning) {
+                return;
+            }
+        }
+        if (WaitForSingleObject(stopEvent_, kReconnectDelayMs) == WAIT_OBJECT_0) {
+            return;
+        }
+    }
+}
+
+bool PipeClient::ReadMessages(HANDLE pipe) {
+    OVERLAPPED ov{};
+    ov.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (ov.hEvent == nullptr) {
+        return true;
+    }
+    std::vector<BYTE> buffer(kPipeMaxMessageBytes);
+    bool keepRunning = true;
+    for (;;) {
+        ResetEvent(ov.hEvent);
+        DWORD bytes = 0;
+        BOOL ok = ReadFile(pipe, buffer.data(), static_cast<DWORD>(buffer.size()), nullptr, &ov);
+        if (!ok && GetLastError() == ERROR_IO_PENDING) {
+            HANDLE waits[] = {stopEvent_, ov.hEvent};
+            if (WaitForMultipleObjects(2, waits, FALSE, INFINITE) == WAIT_OBJECT_0) {
+                CancelIo(pipe);
+                GetOverlappedResult(pipe, &ov, &bytes, TRUE);
+                keepRunning = false;
+                break;
+            }
+            ok = TRUE;
+        }
+        if (!ok || !GetOverlappedResult(pipe, &ov, &bytes, FALSE)) {
+            break;  // pipe broken (service restarted) or message too large
+        }
+        auto logon = ParseMessage(reinterpret_cast<const wchar_t*>(buffer.data()),
+                                  bytes / sizeof(wchar_t));
+        SecureZeroMemory(buffer.data(), buffer.size());
+        if (logon) {
+            callback_(std::move(*logon));
+        }
+    }
+    SecureZeroMemory(buffer.data(), buffer.size());
+    CloseHandle(ov.hEvent);
+    return keepRunning;
+}
+
+}  // namespace tu

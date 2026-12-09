@@ -1,0 +1,6 @@
+/build/
+/out/
+.vs/
+# Mac client
+/mac/.build/
+/mac/.swiftpm/
