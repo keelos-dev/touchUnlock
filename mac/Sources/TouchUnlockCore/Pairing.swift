@@ -16,8 +16,13 @@ public enum Pairing {
 
         let greeting = try connection.readLine(timeout: Unlock.replyTimeout)
         guard greeting == "ERR not-paired" else {
-            if greeting.hasPrefix("TU1 NONCE ") || greeting == "ERR not-locked" {
-                throw TUError("这台 Windows 已经配对过了。要换成这台 Mac，先在 Windows 管理员终端运行 TouchUnlockService.exe unpair")
+            if greeting.hasPrefix("TU1 NONCE ") {
+                throw TUError("这台 Windows 已经配对过了。如果配的就是这台 Mac，点「只保存地址」；要换成这台 Mac，先在 Windows 管理员终端运行 TouchUnlockService.exe unpair")
+            }
+            if greeting == "ERR not-locked" {
+                // A paired PC says this while unlocked; so does a service from before network
+                // pairing, paired or not.
+                throw TUError("这台 Windows 没有接受配对请求：它已经配对过了，或者上面的 touchUnlock 还是不支持网络配对的旧版本。已经用命令配过这台 Mac 的话，点「只保存地址」")
             }
             throw TUError.protocolError("对方不是 touchUnlock 服务（收到 \(greeting.prefix(40))）")
         }
