@@ -24,6 +24,7 @@ final class AppModel: ObservableObject {
     }
 
     @Published var publicKey: String?
+    @Published var touchID = EnclaveKey.touchIDState()
     /// The PC this Mac unlocks, once paired (or once its address was entered by hand).
     @Published var paired: HostPort?
     @Published var pcName: String?
@@ -54,6 +55,11 @@ final class AppModel: ObservableObject {
         opensAtLogin = SMAppService.mainApp.status == .enabled
         publicKey = (try? store.loadKey()).flatMap { try? EnclaveKey.publicKey(blob: $0) }?.base64EncodedString()
         hotKey = HotKey { [weak self] in self?.unlock() }
+        // (the user comes back from System Settings with a fingerprint enrolled)
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            self?.touchID = EnclaveKey.touchIDState()
+        }
         applyHotKey()
     }
 
@@ -65,6 +71,11 @@ final class AppModel: ObservableObject {
     var isWorking: Bool {
         if case .working = status { return true }
         return false
+    }
+
+    /// Pairing makes the key when there is none, which needs Touch ID to be set up.
+    var canPair: Bool {
+        publicKey != nil || touchID == .ready
     }
 
     var pairCommand: String? {
@@ -99,6 +110,13 @@ final class AppModel: ObservableObject {
             publicKey = key.publicKey.base64EncodedString()
         }
         return try EnclaveKey.publicKey(blob: store.loadKey())
+    }
+
+    func openTouchIDSettings() {
+        // System Settings > Touch ID & Password
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Touch-ID-Settings.extension") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     // MARK: Find and pair

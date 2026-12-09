@@ -6,16 +6,60 @@ import Security
 /// The Secure Enclave signing key. Every signature needs Touch ID; the key dies when
 /// fingerprints are added or removed.
 public enum EnclaveKey {
+    /// Whether this Mac can use Touch ID right now.
+    public enum TouchIDState: Equatable {
+        case ready
+        /// The Mac has Touch ID, but no fingerprint is enrolled.
+        case notEnrolled
+        /// Too many failed tries: the Mac's password unlocks it again.
+        case lockedOut
+        /// No Touch ID on this Mac (or its keyboard is not connected), with the system's reason.
+        case unavailable(String)
+
+        /// What to tell the user, nil when ready.
+        public var message: String? {
+            switch self {
+            case .ready:
+                return nil
+            case .notEnrolled:
+                return "这台 Mac 还没有录入指纹。touchUnlock 要用 Touch ID 确认每一次解锁，先去录一个指纹。"
+            case .lockedOut:
+                return "Touch ID 因为多次识别失败被锁住了。锁一下屏再用密码登录这台 Mac，就恢复了。"
+            case .unavailable:
+                return "这台 Mac 没有可用的 Touch ID，touchUnlock 在这里用不了。需要带 Touch ID 的 MacBook，或者接上带 Touch ID 的妙控键盘。"
+            }
+        }
+
+        /// The system's own reason, for when the message is not enough.
+        public var detail: String? {
+            if case .unavailable(let reason) = self { return reason }
+            return nil
+        }
+    }
+
+    public static func touchIDState() -> TouchIDState {
+        var error: NSError?
+        if LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) {
+            return .ready
+        }
+        switch error.map({ LAError.Code(rawValue: $0.code) }) {
+        case .some(.biometryNotEnrolled):
+            return .notEnrolled
+        case .some(.biometryLockout):
+            return .lockedOut
+        default:
+            return .unavailable(error.map(describe) ?? "未知原因")
+        }
+    }
+
     /// Creates a key and returns its `dataRepresentation`, a blob only this Mac's
     /// Secure Enclave can use.
     public static func generate() throws -> (blob: Data, publicKey: Data) {
         guard SecureEnclave.isAvailable else {
             throw TUError("这台 Mac 没有 Secure Enclave（需要 Apple Silicon 或带 T2 芯片的 Mac）")
         }
-        var laError: NSError?
-        guard LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &laError) else {
-            let detail = laError.map(describe) ?? "未知原因"
-            throw TUError("这台 Mac 现在用不了 Touch ID：\(detail)。需要带 Touch ID 的 Mac，并且在「系统设置 → Touch ID 与密码」里录入了指纹")
+        if let message = touchIDState().message {
+            throw TUError(message)
         }
         var cfError: Unmanaged<CFError>?
         guard let access = SecAccessControlCreateWithFlags(

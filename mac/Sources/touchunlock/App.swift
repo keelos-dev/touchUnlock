@@ -58,6 +58,9 @@ struct MainView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            if let message = model.touchID.message {
+                touchIDNotice(message)
+            }
             if let paired = model.paired {
                 pairedSection(paired)
             } else {
@@ -86,6 +89,34 @@ struct MainView: View {
         } message: {
             Text("这台 Mac 会忘掉现在这台 Windows。那台 Windows 上还留着这台 Mac 的密钥，要重新配对它得先在上面运行 TouchUnlockService.exe unpair。")
         }
+    }
+
+    /// Touch ID is not usable: says why, and for a missing fingerprint leads to the settings.
+    private func touchIDNotice(_ message: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "touchid")
+                .font(.system(size: 22))
+                .foregroundColor(.orange)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(message)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let detail = model.touchID.detail {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .textSelection(.enabled)
+                }
+                if model.touchID == .notEnrolled {
+                    Button("打开 Touch ID 设置…") { model.openTouchIDSettings() }
+                        .controlSize(.small)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.12)))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.orange.opacity(0.35)))
     }
 
     // MARK: Paired
@@ -157,7 +188,7 @@ struct MainView: View {
                             }
                             Spacer()
                             Button("配对") { model.pair(with: pc) }
-                                .disabled(model.isWorking)
+                                .disabled(model.isWorking || !model.canPair)
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
@@ -186,7 +217,7 @@ struct MainView: View {
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { model.pairWithTypedAddress() }
                 Button("配对") { model.pairWithTypedAddress() }
-                    .disabled(model.isWorking || model.host.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(model.isWorking || !model.canPair || model.host.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             if let key = model.publicKey {
                 Text("或者在 Windows 管理员终端用命令配对，然后点「只保存地址」：")

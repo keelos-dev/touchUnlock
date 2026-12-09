@@ -68,6 +68,8 @@ touchUnlock.app，源码在 [mac/](mac/)。需要带 Touch ID 的 Mac（Apple Si
 3. Windows 上弹出确认框，核对两边显示的 6 位配对码一样，点「确定」。配对只需要做一次。
 4. 以后 Windows 锁着屏时点 **用 Touch ID 解锁**，按一下指纹。Windows 没锁屏时直接提示，不弹 Touch ID。
 
+这台 Mac 没有 Touch ID、还没录指纹、或者 Touch ID 被锁住时，窗口顶上会说明原因；没录指纹时有按钮直接打开系统设置的 Touch ID 页。
+
 密钥在第一次配对时自动生成。已经配对的 Windows 不会再出现在列表里；Windows 的地址变了，Mac 会自己重新找到它。
 找不到时展开「手动填地址」：可以直接填地址配对，也可以用老办法，拷贝配对命令到 Windows 管理员终端运行。
 
