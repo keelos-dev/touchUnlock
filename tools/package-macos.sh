@@ -26,16 +26,18 @@ FULL="$VER-$COMMIT-$STAMP${DIRTY:+-dirty}"
 NAME="touchunlock-$FULL-macos"
 
 # the version goes into the build, and the file back as it was
-cp "$VERSION_FILE" "$VERSION_FILE.orig"
-trap 'mv "$VERSION_FILE.orig" "$VERSION_FILE"' EXIT
+OUT="$ROOT/out"
+mkdir -p "$OUT"
+KEPT="$OUT/Version.swift.orig"
+cp "$VERSION_FILE" "$KEPT"
+trap 'mv "$KEPT" "$VERSION_FILE"' EXIT
 sed -i '' "s/static let version = \".*\"/static let version = \"$FULL\"/" "$VERSION_FILE"
 swift build --package-path mac -c release --arch arm64 --arch x86_64
-mv "$VERSION_FILE.orig" "$VERSION_FILE"
+mv "$KEPT" "$VERSION_FILE"
 trap - EXIT
 BUILT=$(swift build --package-path mac -c release --arch arm64 --arch x86_64 --show-bin-path)/touchunlock
 [ "$("$BUILT" version)" = "$FULL" ] || { echo "$BUILT is not $FULL" >&2; exit 1; }
 
-OUT="$ROOT/out"
 STAGE="$OUT/$NAME"
 DMG="$OUT/$NAME.dmg"
 rm -rf "$STAGE" "$OUT"/touchunlock-*-macos.dmg
