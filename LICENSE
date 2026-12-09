@@ -19,9 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-This license covers hyperMAC's own code: everything in this repository except
-vm/bhyve/, which has its own LICENSE (BSD-2-Clause, as FreeBSD's bhyve it is
-a port of). Third-party code keeps its own license: see THIRD_PARTY.md.
