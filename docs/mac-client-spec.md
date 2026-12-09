@@ -21,6 +21,7 @@ Windows 端（服务 + 锁屏组件）已在本仓库 `windows/` 实现；本文
 - 签名时用 `PrivateKey(dataRepresentation:authenticationContext:)` 载入，`LAContext.localizedReason`
   设为例如 `解锁 Windows (<host>)`，让系统 Touch ID 弹窗显示原因。
 - **需在真机验证**：未签名 / ad-hoc 签名的 CLI 能否创建并使用 Secure Enclave 密钥并弹出 Touch ID。若不行，需对二进制做开发者签名，记录结论。
+  - 结论（2026-12-09，Mac mini M4）：ad-hoc 签名的 CLI 可以创建、重新载入并使用 Secure Enclave 密钥；这台机器没有 Touch ID，带 `.biometryCurrentSet` 的密钥和 Touch ID 弹窗还没测。
 
 ## 3. 命令
 
