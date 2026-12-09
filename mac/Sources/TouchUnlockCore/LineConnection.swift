@@ -11,7 +11,7 @@ final class LineConnection {
 
     init(to target: HostPort) throws {
         guard let port = NWEndpoint.Port(rawValue: target.port) else {
-            throw TUError("端口不对：\(target.port)")
+            throw TUError(tr("端口不对：\(target.port)"))
         }
         connection = NWConnection(host: NWEndpoint.Host(target.host), port: port, using: .tcp)
     }
@@ -45,11 +45,11 @@ final class LineConnection {
         connection.start(queue: queue)
         if done.wait(timeout: .now() + timeout) == .timedOut {
             connection.cancel()
-            throw TUError("连接超时（\(Int(timeout)) 秒）：检查地址、网络，以及 Windows 上的 TouchUnlock 服务是否在运行", unreachable: true)
+            throw TUError(tr("连接超时（\(Int(timeout)) 秒）：检查地址、网络，以及 Windows 上的 touchUnlock 服务是否在运行"), unreachable: true)
         }
         if let failure {
             connection.cancel()
-            throw TUError("连接失败：\(failure)。检查地址，以及 Windows 上的 TouchUnlock 服务是否在运行", unreachable: true)
+            throw TUError(tr("连接失败：\(failure)。检查地址，以及 Windows 上的 touchUnlock 服务是否在运行"), unreachable: true)
         }
     }
 
@@ -62,10 +62,10 @@ final class LineConnection {
         })
         if done.wait(timeout: .now() + 5) == .timedOut {
             connection.cancel()
-            throw TUError("发送超时")
+            throw TUError(tr("发送超时"))
         }
         if let failure {
-            throw TUError("发送失败：\(failure)")
+            throw TUError(tr("发送失败：\(failure)"))
         }
     }
 
@@ -80,12 +80,12 @@ final class LineConnection {
                     line.removeLast()
                 }
                 guard let text = String(data: line, encoding: .ascii) else {
-                    throw TUError.protocolError("收到非 ASCII 内容")
+                    throw TUError.protocolError(tr("收到非 ASCII 内容"))
                 }
                 return text
             }
             guard buffer.count < Self.maxLineBytes else {
-                throw TUError.protocolError("对方发来的行太长")
+                throw TUError.protocolError(tr("对方发来的行太长"))
             }
 
             let done = DispatchSemaphore(value: 0)
@@ -98,10 +98,13 @@ final class LineConnection {
             }
             if done.wait(timeout: deadline) == .timedOut {
                 connection.cancel()
-                throw TUError("等待 Windows 回复超时（\(Int(timeout)) 秒）")
+                throw TUError(tr("等待 Windows 回复超时（\(Int(timeout)) 秒）"))
             }
             guard let chunk, !chunk.isEmpty else {
-                throw TUError("连接被断开" + (failure.map { "：\($0)" } ?? ""))
+                if let failure {
+                    throw TUError(tr("连接被断开：\(failure)"))
+                }
+                throw TUError(tr("连接被断开"))
             }
             buffer.append(chunk)
         }

@@ -20,13 +20,13 @@ public struct HostPort: Equatable, CustomStringConvertible {
 
         if text.hasPrefix("[") {
             guard let close = text.firstIndex(of: "]") else {
-                throw TUError("地址格式不对：\(text)")
+                throw TUError(tr("地址格式不对：\(text)"))
             }
             host = String(text[text.index(after: text.startIndex)..<close])
             let rest = text[text.index(after: close)...]
             if !rest.isEmpty {
                 guard rest.hasPrefix(":") else {
-                    throw TUError("地址格式不对：\(text)")
+                    throw TUError(tr("地址格式不对：\(text)"))
                 }
                 portText = String(rest.dropFirst())
             }
@@ -37,12 +37,12 @@ public struct HostPort: Equatable, CustomStringConvertible {
         }
 
         guard !host.isEmpty else {
-            throw TUError("地址格式不对：\(text)")
+            throw TUError(tr("地址格式不对：\(text)"))
         }
         var port = HostPort.defaultPort
         if let portText {
             guard let parsed = UInt16(portText), parsed != 0 else {
-                throw TUError("端口不对：\(portText)（应为 1–65535）")
+                throw TUError(tr("端口不对：\(portText)（应为 1–65535）"))
             }
             port = parsed
         }

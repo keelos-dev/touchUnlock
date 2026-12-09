@@ -1,0 +1,2 @@
+/* Shown by macOS when it asks to allow access to the local network. */
+"NSLocalNetworkUsageDescription" = "touchUnlock looks for the Windows PC you unlock and connects to it on your local network.";

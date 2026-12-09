@@ -101,7 +101,7 @@ final class AppModel: ObservableObject {
             publicKey = key.publicKey.base64EncodedString()
             if hadKey {
                 forgetPC()
-                status = .done("密钥换好了。Windows 上要先运行 TouchUnlockService.exe unpair，再重新配对")
+                status = .done(tr("密钥换好了。先在 Windows 的 touchUnlock 里点「删除配对」，再重新配对"))
             } else {
                 status = .idle
             }
@@ -167,13 +167,13 @@ final class AppModel: ObservableObject {
         let shownName = name ?? target.host
         let code = Discovery.code(of: publicKey)
         let macName = Host.current().localizedName ?? "Mac"
-        status = .working("正在连接 \(shownName)…")
+        status = .working(tr("正在连接 \(shownName)…"))
         work.async {
             var result: Result<Void, Error> = .success(())
             do {
                 try Pairing.run(target: target, publicKey: publicKey, macName: macName) {
                     DispatchQueue.main.async {
-                        self.status = .working("请在 \(shownName) 上点「确定」。配对码 \(code)")
+                        self.status = .working(tr("请在 \(shownName) 上点「确定」。配对码 \(code)"))
                     }
                 }
             } catch {
@@ -183,7 +183,7 @@ final class AppModel: ObservableObject {
                 switch result {
                 case .success:
                     self.remember(target, name: name)
-                    self.status = .done("配对好了。\(shownName) 锁屏后就可以用 Touch ID 解锁")
+                    self.status = .done(tr("配对好了。\(shownName) 锁屏后就可以用 Touch ID 解锁"))
                 case .failure(let error):
                     self.status = .failed(Self.message(error))
                 }
@@ -228,7 +228,7 @@ final class AppModel: ObservableObject {
         guard let text else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-        status = .done("已拷贝")
+        status = .done(tr("已拷贝"))
     }
 
     // MARK: Unlock
@@ -275,21 +275,21 @@ final class AppModel: ObservableObject {
         guard !isWorking else { return }
         guard let target = paired, let blob = try? store.loadKey() else {
             if asked {
-                status = .failed("还没有配对：先打开 touchUnlock 选一台 Windows 配对")
+                status = .failed(tr("还没有配对：先打开 touchUnlock 选一台 Windows 配对"))
             }
             return
         }
         let before = status
         let shownName = pcName ?? target.host
-        status = .working("正在连接 \(shownName)…")
+        status = .working(tr("正在连接 \(shownName)…"))
         work.async {
             let result: Status
             do {
                 try Unlock.run(store: self.store) { message in
-                    DispatchQueue.main.async { self.status = .working("请按 Touch ID") }
-                    return try EnclaveKey.sign(message, blob: blob, reason: "解锁 Windows (\(shownName))")
+                    DispatchQueue.main.async { self.status = .working(tr("请按 Touch ID")) }
+                    return try EnclaveKey.sign(message, blob: blob, reason: tr("解锁 Windows (\(shownName))"))
                 }
-                result = .done("已解锁")
+                result = .done(tr("已解锁"))
             } catch let error as TUError where !asked && (error.unreachable || error == TUError.server(code: "not-locked")) {
                 result = before
             } catch {
@@ -328,7 +328,7 @@ final class AppModel: ObservableObject {
                 try SMAppService.mainApp.unregister()
             }
         } catch {
-            status = .failed("设置登录时打开失败：\(error.localizedDescription)")
+            status = .failed(tr("设置登录时打开失败：\(error.localizedDescription)"))
         }
         opensAtLogin = SMAppService.mainApp.status == .enabled
     }
@@ -376,7 +376,7 @@ final class AppModel: ObservableObject {
         do {
             try relaunch.run()
         } catch {
-            update = .failed("没能重新打开：\(error.localizedDescription)。请手动退出再打开")
+            update = .failed(tr("没能重新打开：\(error.localizedDescription)。请手动退出再打开"))
             return
         }
         // Not NSApp.terminate: with the update's sheet up, AppKit ignores it (0.2 stayed

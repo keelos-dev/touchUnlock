@@ -28,7 +28,7 @@ public struct Store {
 
     public func loadKey() throws -> Data {
         guard let data = try? Data(contentsOf: keyURL), !data.isEmpty else {
-            throw TUError("还没有密钥：先运行 touchunlock keygen")
+            throw TUError(tr("还没有密钥：先运行 touchunlock keygen"))
         }
         return data
     }
@@ -39,7 +39,7 @@ public struct Store {
 
     public func loadHost() throws -> HostPort {
         guard let text = try? String(contentsOf: hostURL, encoding: .utf8) else {
-            throw TUError("没有指定 Windows 地址：运行 touchunlock set-host <host>[:port]，或者 touchunlock unlock <host>[:port]")
+            throw TUError(tr("没有指定 Windows 地址：运行 touchunlock set-host <host>[:port]，或者 touchunlock unlock <host>[:port]"))
         }
         return try HostPort(parsing: text)
     }
@@ -87,7 +87,7 @@ public struct Store {
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             }
         } catch {
-            throw TUError("写入 \(url.path) 失败：\(error.localizedDescription)")
+            throw TUError(tr("写入 \(url.path) 失败：\(error.localizedDescription)"))
         }
     }
 }

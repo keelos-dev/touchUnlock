@@ -22,11 +22,11 @@ public enum EnclaveKey {
             case .ready:
                 return nil
             case .notEnrolled:
-                return "这台 Mac 还没有录入指纹。touchUnlock 要用 Touch ID 确认每一次解锁，先去录一个指纹。"
+                return tr("这台 Mac 还没有录入指纹。touchUnlock 要用 Touch ID 确认每一次解锁，先去录一个指纹。")
             case .lockedOut:
-                return "Touch ID 因为多次识别失败被锁住了。锁一下屏再用密码登录这台 Mac，就恢复了。"
+                return tr("Touch ID 因为多次识别失败被锁住了。锁一下屏再用密码登录这台 Mac，就恢复了。")
             case .unavailable:
-                return "这台 Mac 没有可用的 Touch ID，touchUnlock 在这里用不了。需要带 Touch ID 的 MacBook，或者接上带 Touch ID 的妙控键盘。"
+                return tr("这台 Mac 没有可用的 Touch ID，touchUnlock 在这里用不了。需要带 Touch ID 的 MacBook，或者接上带 Touch ID 的妙控键盘。")
             }
         }
 
@@ -48,7 +48,7 @@ public enum EnclaveKey {
         case .some(.biometryLockout):
             return .lockedOut
         default:
-            return .unavailable(error.map(describe) ?? "未知原因")
+            return .unavailable(error.map(describe) ?? tr("未知原因"))
         }
     }
 
@@ -56,7 +56,7 @@ public enum EnclaveKey {
     /// Secure Enclave can use.
     public static func generate() throws -> (blob: Data, publicKey: Data) {
         guard SecureEnclave.isAvailable else {
-            throw TUError("这台 Mac 没有 Secure Enclave（需要 Apple Silicon 或带 T2 芯片的 Mac）")
+            throw TUError(tr("这台 Mac 没有 Secure Enclave（需要 Apple Silicon 或带 T2 芯片的 Mac）"))
         }
         if let message = touchIDState().message {
             throw TUError(message)
@@ -65,14 +65,14 @@ public enum EnclaveKey {
         guard let access = SecAccessControlCreateWithFlags(
             nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
             [.privateKeyUsage, .biometryCurrentSet], &cfError) else {
-            let detail = cfError?.takeRetainedValue().localizedDescription ?? "未知错误"
-            throw TUError("创建密钥访问控制失败：\(detail)")
+            let detail = cfError?.takeRetainedValue().localizedDescription ?? tr("未知错误")
+            throw TUError(tr("创建密钥访问控制失败：\(detail)"))
         }
         do {
             let key = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access)
             return (key.dataRepresentation, key.publicKey.x963Representation)
         } catch {
-            throw TUError("生成密钥失败：\(describe(error))")
+            throw TUError(tr("生成密钥失败：\(describe(error))"))
         }
     }
 
@@ -92,7 +92,7 @@ public enum EnclaveKey {
             if isCancellation(error) {
                 throw TUError.cancelled
             }
-            throw TUError("Touch ID 签名失败：\(describe(error))。指纹增删后密钥会作废，需重新 keygen 并在 Windows 上 pair")
+            throw TUError(tr("Touch ID 签名失败：\(describe(error))。指纹增删后密钥会作废：重新生成密钥，再重新配对"))
         }
     }
 
@@ -101,7 +101,7 @@ public enum EnclaveKey {
             return try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob,
                                                              authenticationContext: context)
         } catch {
-            throw TUError("载入密钥失败：\(describe(error))。密钥只能在生成它的 Mac 上使用；重新运行 touchunlock keygen --force")
+            throw TUError(tr("载入密钥失败：\(describe(error))。密钥只能在生成它的 Mac 上使用：重新生成密钥，再重新配对"))
         }
     }
 

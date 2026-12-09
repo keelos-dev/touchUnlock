@@ -11,35 +11,35 @@ public struct TUError: Error, Equatable {
         self.unreachable = unreachable
     }
 
-    public static let cancelled = TUError("已取消")
+    public static let cancelled = TUError(tr("已取消"))
 
     public static func protocolError(_ detail: String) -> TUError {
-        TUError("协议错误：\(detail)")
+        TUError(tr("协议错误：\(detail)"))
     }
 
     /// Maps an `ERR <code>` reply from the Windows service (docs/protocol.md) to a hint.
     public static func server(code: String) -> TUError {
         switch code {
         case "not-locked":
-            return TUError("Windows 当前没有锁屏 (not-locked)")
+            return TUError(tr("Windows 当前没有锁屏 (not-locked)"))
         case "not-paired":
-            return TUError("这台 Windows 还没有和这台 Mac 配对 (not-paired)：先配对")
+            return TUError(tr("这台 Windows 还没有和这台 Mac 配对 (not-paired)：先配对"))
         case "bad-request":
-            return TUError("Windows 端没有收到合法请求或等待超时 (bad-request)：Touch ID 需在 30 秒内完成")
+            return TUError(tr("Windows 端没有收到合法请求或等待超时 (bad-request)：Touch ID 需在 30 秒内完成"))
         case "bad-signature":
-            return TUError("密钥不匹配 (bad-signature)：用 touchunlock pubkey 取公钥，在 Windows 上重新 pair")
+            return TUError(tr("密钥不匹配 (bad-signature)：在 Windows 的 touchUnlock 里点「删除配对」，再重新配对"))
         case "no-credential":
-            return TUError("Windows 端还没有保存密码 (no-credential)：先在 Windows 管理员终端运行 TouchUnlockService.exe set-credential <用户名>")
+            return TUError(tr("Windows 上还没有保存密码 (no-credential)：在 Windows 的 touchUnlock 里填好密码，点「验证并保存」"))
         case "pair-rejected":
-            return TUError("在 Windows 上被拒绝了 (pair-rejected)")
+            return TUError(tr("在 Windows 上被拒绝了 (pair-rejected)"))
         case "pair-timeout":
-            return TUError("Windows 上 60 秒内没有人点「确定」(pair-timeout)")
+            return TUError(tr("Windows 上 60 秒内没有人点「确定」(pair-timeout)"))
         case "pair-unavailable":
-            return TUError("Windows 要有人登录并且没锁屏才能配对 (pair-unavailable)")
+            return TUError(tr("Windows 要有人登录并且没锁屏才能配对 (pair-unavailable)"))
         case "pair-failed":
-            return TUError("Windows 上点了确定，但没有保存成功 (pair-failed)：看 Windows 上的日志")
+            return TUError(tr("Windows 上点了确定，但没有保存成功 (pair-failed)：看 Windows 上的日志"))
         default:
-            return TUError("Windows 端返回未知错误：\(code)")
+            return TUError(tr("Windows 端返回未知错误：\(code)"))
         }
     }
 }

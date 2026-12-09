@@ -96,7 +96,7 @@ final class UnlockTests: XCTestCase {
             signCalls += 1
             return Data()
         }) { error in
-            XCTAssertEqual(error as? TUError, TUError.protocolError("nonce 不是 32 字节"))
+            XCTAssertEqual(error as? TUError, TUError.protocolError(tr("nonce 不是 32 字节")))
         }
         XCTAssertEqual(signCalls, 0)
     }

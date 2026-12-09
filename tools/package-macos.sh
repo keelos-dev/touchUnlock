@@ -15,6 +15,8 @@
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
+# every text has its English and Japanese
+python3 tools/l10n.py check
 VERSION_FILE=mac/Sources/TouchUnlockCore/Version.swift
 VER=$(sed -n 's/.*static let version = "\([0-9]*\.[0-9]*\)-.*/\1/p' "$VERSION_FILE")
 [ -n "$VER" ] || { echo "no version in $VERSION_FILE" >&2; exit 1; }
@@ -51,12 +53,16 @@ if strings -a "$APP/Contents/MacOS/touchunlock" | grep -q "$HOME/"; then
     exit 1
 fi
 cp mac/Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# Chinese, Japanese, English: the texts are in the program (Translations.swift); these folders
+# hold what macOS itself shows, and tell it which languages the app has.
+cp -R mac/Resources/*.lproj "$APP/Contents/Resources/"
 cp LICENSE "$APP/Contents/Resources/LICENSE.txt"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleName</key><string>touchUnlock</string>
     <key>CFBundleDisplayName</key><string>touchUnlock</string>
     <key>CFBundleExecutable</key><string>touchunlock</string>
@@ -98,11 +104,16 @@ touchUnlock $VER ($COMMIT) for macOS 13 or later (Apple Silicon and Intel)
 用这台 Mac 的 Touch ID 解锁旁边的 Windows。
 
 安装：把 touchUnlock 拖进「应用程序」，从那里打开。
-然后在窗口里：生成密钥 → 把配对命令拿到 Windows 上运行 → 填 Windows 的地址 → 解锁。
+然后在窗口里选中要解锁的 Windows，点「配对」，到 Windows 上点「确定」。
 升级：窗口里的「检查更新」。
 
 Install: drag touchUnlock into Applications and open it from there.
+Then in its window: pick the PC, click Pair, and click OK on the PC.
 Update:  Check for Updates in its window.
+
+インストール：touchUnlock を「アプリケーション」にドラッグし、そこから開きます。
+ウインドウで PC を選んで「ペアリング」を押し、PC 側で「OK」を押します。
+アップデート：ウインドウの「アップデートを確認」。
 
 Windows 端和说明 / the Windows side and the manual:
 https://github.com/keelos-dev/touchUnlock

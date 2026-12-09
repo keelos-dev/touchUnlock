@@ -9,6 +9,8 @@ import Foundation
 public enum Updater {
     static let repository = "keelos-dev/touchUnlock"
     static let dmgSuffix = "-macos.dmg"
+    /// What a dmg's name starts with, before the version.
+    public static let namePrefix = "touchunlock-"
     static let appInDmg = "touchUnlock.app"
     /// Beside the dmg in its release: `{"format": 1, "commits": [{hash, time, subject}]}`.
     static let changelogName = "changelog-macos.json"
@@ -98,16 +100,16 @@ public enum Updater {
     /// The newest dmg when it is newer than this program, else nil.
     public static func check(pre: Bool) throws -> Found? {
         let listURL = "https://api.github.com/repos/\(repository)/releases?per_page=30"
-        let listData = try fetch(listURL, timeout: checkTimeout, what: "连不上 GitHub")
+        let listData = try fetch(listURL, timeout: checkTimeout, what: tr("连不上 GitHub"))
         guard let releases = try? JSONDecoder().decode([GhRelease].self, from: listData) else {
-            throw TUError("看不懂 GitHub 的回复")
+            throw TUError(tr("看不懂 GitHub 的回复"))
         }
         guard let (release, asset) = newest(in: releases, pre: pre),
               isNewer(name: asset.name, running: BuildInfo.version) else {
             return nil
         }
         guard let digest = asset.digest, digest.hasPrefix("sha256:") else {
-            throw TUError("GitHub 没有给出 \(asset.name) 的 SHA-256")
+            throw TUError(tr("GitHub 没有给出 \(asset.name) 的 SHA-256"))
         }
         // What changed: a list that cannot be had is no reason not to update.
         var subjects: [String] = []
@@ -129,12 +131,12 @@ public enum Updater {
     /// program runs on from the old one until it is started again.
     public static func install(_ found: Found) throws {
         let app = try runningApp()
-        let ours = try signingTeam(of: app, hint: "这不是正式发布的版本（没有开发者签名），不能自己升级：从 GitHub 下载 dmg 重新安装")
+        let ours = try signingTeam(of: app, hint: tr("这不是正式发布的版本（没有开发者签名），不能自己升级：从 GitHub 下载 dmg 重新安装"))
 
-        let dmg = try fetch(found.url, timeout: downloadTimeout, what: "下载失败")
+        let dmg = try fetch(found.url, timeout: downloadTimeout, what: tr("下载失败"))
         let got = SHA256.hash(data: dmg).map { String(format: "%02x", $0) }.joined()
         guard got == found.sha256 else {
-            throw TUError("下载的文件损坏（SHA-256 是 \(got)，GitHub 给的是 \(found.sha256)）")
+            throw TUError(tr("下载的文件损坏（SHA-256 是 \(got)，GitHub 给的是 \(found.sha256)）"))
         }
 
         let files = FileManager.default
@@ -153,19 +155,19 @@ public enum Updater {
             defer { _ = try? run("/usr/bin/hdiutil", ["detach", "-quiet", "-force", mount.path]) }
             let inside = mount.appendingPathComponent(appInDmg)
             guard files.fileExists(atPath: inside.path) else {
-                throw TUError("dmg 里没有 \(appInDmg)")
+                throw TUError(tr("dmg 里没有 \(appInDmg)"))
             }
             try run("/usr/bin/ditto", [inside.path, new.path])
         } catch let error as TUError {
             throw error
         } catch {
-            throw TUError("解开升级包失败：\(error.localizedDescription)")
+            throw TUError(tr("解开升级包失败：\(error.localizedDescription)"))
         }
 
         // Signed whole, and by who signed the program that runs: nobody else's goes in its place.
-        let theirs = try signingTeam(of: new, hint: "升级包没有开发者签名")
+        let theirs = try signingTeam(of: new, hint: tr("升级包没有开发者签名"))
         guard theirs == ours else {
-            throw TUError("升级包的签名团队（\(theirs)）和当前程序（\(ours)）不一样，没有安装")
+            throw TUError(tr("升级包的签名团队（\(theirs)）和当前程序（\(ours)）不一样，没有安装"))
         }
         try swap(new, for: app, aside: work.appendingPathComponent("old.app"))
     }
@@ -176,26 +178,27 @@ public enum Updater {
         do {
             try run("/bin/mv", [app.path, aside.path])
         } catch {
-            throw TUError("动不了 \(app.path)（没有写权限？）。把 dmg 里的新版本拖进「应用程序」也可以")
+            throw TUError(tr("动不了 \(app.path)（没有写权限？）。把 dmg 里的新版本拖进「应用程序」也可以"))
         }
         do {
             try run("/usr/bin/ditto", [new.path, app.path])
         } catch {
             try? FileManager.default.removeItem(at: app)
             _ = try? run("/bin/mv", [aside.path, app.path])
-            throw TUError("写不了 \(app.path)：\((error as? TUError)?.message ?? error.localizedDescription)")
+            let why = (error as? TUError)?.message ?? error.localizedDescription
+            throw TUError(tr("写不了 \(app.path)：\(why)"))
         }
     }
 
     /// The app bundle the program runs from (`…/touchUnlock.app`).
     public static func runningApp() throws -> URL {
         guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else {
-            throw TUError("找不到当前程序的位置")
+            throw TUError(tr("找不到当前程序的位置"))
         }
         let macOS = executable.deletingLastPathComponent()
         let app = macOS.deletingLastPathComponent().deletingLastPathComponent()
         guard app.pathExtension == "app", macOS.path.hasSuffix("Contents/MacOS") else {
-            throw TUError("这个程序不是从 touchUnlock.app 里运行的，不能自己升级")
+            throw TUError(tr("这个程序不是从 touchUnlock.app 里运行的，不能自己升级"))
         }
         return app
     }
@@ -229,14 +232,15 @@ public enum Updater {
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
             let name = URL(fileURLWithPath: tool).lastPathComponent
-            throw TUError("\(name) \(arguments.first ?? "") 失败：\(output.trimmingCharacters(in: .whitespacesAndNewlines))")
+            let command = name + " " + (arguments.first ?? "")
+            throw TUError(tr("\(command) 失败：\(output.trimmingCharacters(in: .whitespacesAndNewlines))"))
         }
         return output
     }
 
     static func fetch(_ url: String, timeout: TimeInterval, what: String) throws -> Data {
         guard let url = URL(string: url) else {
-            throw TUError("\(what)：地址不对")
+            throw TUError(tr("\(what)：地址不对"))
         }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue("touchunlock/\(BuildInfo.version)", forHTTPHeaderField: "User-Agent")
@@ -244,7 +248,7 @@ public enum Updater {
             request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         }
         let done = DispatchSemaphore(value: 0)
-        var result: Result<Data, TUError> = .failure(TUError("\(what)：超时"))
+        var result: Result<Data, TUError> = .failure(TUError(tr("\(what)：超时")))
         URLSession.shared.dataTask(with: request) { data, response, error in
             if let error {
                 result = .failure(TUError("\(what)：\(error.localizedDescription)"))

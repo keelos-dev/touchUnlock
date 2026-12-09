@@ -1,0 +1,2 @@
+/* Shown by macOS when it asks to allow access to the local network. */
+"NSLocalNetworkUsageDescription" = "touchUnlock は、ロックを解除する Windows PC をローカルネットワーク上で探して接続します。";

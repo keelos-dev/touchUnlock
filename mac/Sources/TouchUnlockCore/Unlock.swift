@@ -22,11 +22,11 @@ public enum Unlock {
         }
         let noncePrefix = "TU1 NONCE "
         guard greeting.hasPrefix(noncePrefix) else {
-            throw TUError.protocolError("对方不是 touchUnlock 服务（收到 \(greeting.prefix(40))）")
+            throw TUError.protocolError(tr("对方不是 touchUnlock 服务（收到 \(greeting.prefix(40))）"))
         }
         guard let nonce = Data(base64Encoded: String(greeting.dropFirst(noncePrefix.count))),
               nonce.count == nonceSize else {
-            throw TUError.protocolError("nonce 不是 32 字节")
+            throw TUError.protocolError(tr("nonce 不是 32 字节"))
         }
 
         let signature = try sign(signPrefix + nonce)
@@ -37,7 +37,7 @@ public enum Unlock {
             throw TUError.server(code: code)
         }
         guard reply == "OK" else {
-            throw TUError.protocolError("收到 \(reply.prefix(40))")
+            throw TUError.protocolError(tr("收到 \(reply.prefix(40))"))
         }
     }
 

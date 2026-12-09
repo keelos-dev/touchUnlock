@@ -102,6 +102,8 @@ touchUnlock.app，源码在 [mac/](mac/)。需要带 Touch ID 的 Mac（Apple Si
 
 换一台 Mac、或者重新生成了密钥：先在 Windows 管理员终端运行 `TouchUnlockService.exe unpair`，再重新配对。
 
+界面有中文、日文、英文，跟随 Mac 的首选语言；其他语言显示英文。
+
 ### 升级
 
 窗口里的「检查更新…」（菜单栏图标的菜单里也有）。不会自己检查，只在点的时候访问 GitHub。
@@ -141,6 +143,7 @@ swift test                  # 用软件密钥和本地假服务端走一遍协�
 ```
 
 自己编译的版本没有开发者签名，不能自己升级。
+界面文字在源码里用中文写在 `tr("…")` 里，英文和日文在 `mac/Sources/TouchUnlockCore/Translations.swift`；`tools/l10n.py check` 检查有没有漏翻（打包时会跑），`TOUCHUNLOCK_LANG=en|zh|ja` 可以临时换语言。
 发布（需要 Developer ID 证书和公证配置）：提交并 push 后运行 `tools/package-macos.sh && tools/publish-macos.sh`。图标由 `swift tools/mkicon.swift` 画出来。
 
 ### 实测情况
