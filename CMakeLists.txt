@@ -20,11 +20,12 @@ add_executable(TouchUnlockService
     windows/service/crypto.cpp
     windows/service/log.cpp
     windows/service/net_server.cpp
+    windows/service/pairing.cpp
     windows/service/pipe_server.cpp
 )
 target_include_directories(TouchUnlockService PRIVATE windows/common)
 target_compile_definitions(TouchUnlockService PRIVATE WIN32_LEAN_AND_MEAN)
-target_link_libraries(TouchUnlockService PRIVATE ws2_32 bcrypt crypt32 advapi32 shell32 ole32)
+target_link_libraries(TouchUnlockService PRIVATE ws2_32 bcrypt crypt32 advapi32 shell32 ole32 wtsapi32)
 
 add_library(TouchUnlockCredProv SHARED
     windows/credprov/dll.cpp

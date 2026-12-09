@@ -143,6 +143,11 @@ std::optional<std::vector<BYTE>> LoadPublicKey() {
     return data;
 }
 
+bool ClearPublicKey() {
+    const LSTATUS rc = RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, kRegKey, kValuePublicKey);
+    return rc == ERROR_SUCCESS || rc == ERROR_FILE_NOT_FOUND;
+}
+
 bool SaveCredential(const std::wstring& user, const std::wstring& password) {
     const DWORD size = static_cast<DWORD>((user.size() + 1) * sizeof(wchar_t));
     if (!SetRegValue(kValueUser, REG_SZ, user.c_str(), size)) {

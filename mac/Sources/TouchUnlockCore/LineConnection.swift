@@ -45,11 +45,11 @@ final class LineConnection {
         connection.start(queue: queue)
         if done.wait(timeout: .now() + timeout) == .timedOut {
             connection.cancel()
-            throw TUError("连接超时（\(Int(timeout)) 秒）：检查地址、网络，以及 Windows 上的 TouchUnlock 服务是否在运行")
+            throw TUError("连接超时（\(Int(timeout)) 秒）：检查地址、网络，以及 Windows 上的 TouchUnlock 服务是否在运行", unreachable: true)
         }
         if let failure {
             connection.cancel()
-            throw TUError("连接失败：\(failure)。检查地址，以及 Windows 上的 TouchUnlock 服务是否在运行")
+            throw TUError("连接失败：\(failure)。检查地址，以及 Windows 上的 TouchUnlock 服务是否在运行", unreachable: true)
         }
     }
 

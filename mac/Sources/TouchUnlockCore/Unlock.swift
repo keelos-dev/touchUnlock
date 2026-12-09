@@ -41,7 +41,27 @@ public enum Unlock {
         }
     }
 
-    private static func errorCode(in line: String) -> String? {
+    /// `run` with the saved address; when nothing answers there, the paired PC is looked
+    /// for by broadcast (its address may have changed), and the address it answers from
+    /// is saved and used instead.
+    public static func run(store: Store, sign: (Data) throws -> Data) throws {
+        let saved = try store.loadHost()
+        do {
+            try run(target: saved, sign: sign)
+        } catch let error as TUError where error.unreachable {
+            guard let blob = try? store.loadKey(),
+                  let publicKey = try? EnclaveKey.publicKey(blob: blob),
+                  let found = Discovery.paired(with: publicKey),
+                  found.address != saved.host else {
+                throw error
+            }
+            let moved = HostPort(host: found.address, port: saved.port)
+            try run(target: moved, sign: sign)
+            try? store.saveHost(moved)
+        }
+    }
+
+    static func errorCode(in line: String) -> String? {
         line.hasPrefix("ERR ") ? String(line.dropFirst(4)) : nil
     }
 }

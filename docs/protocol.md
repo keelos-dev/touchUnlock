@@ -2,7 +2,7 @@
 
 Mac 客户端 ⇄ `TouchUnlockService`（Windows），TCP，默认端口 **47823**。
 文本行协议，ASCII，每行以 `\n` 结尾（服务端容忍 `\r\n`），单行最长 512 字节。
-一次连接只处理一次解锁。
+一次连接只处理一次解锁（或一次配对）。
 
 ## 流程
 
@@ -26,19 +26,61 @@ Mac                                         Windows
 | 签名编码 | **raw r‖s，64 字节**（CryptoKit `rawRepresentation`），标准 base64 |
 | 公钥格式 | X9.63 未压缩点 `04‖X‖Y`，65 字节（CryptoKit `x963Representation`），标准 base64 |
 
+## 查找和配对（v1 的补充，2026-12-09）
+
+Mac 自己找到 Windows、把公钥发过去，用户在 Windows 上点「确定」。旧客户端不受影响。
+
+### 查找：UDP 广播，同一个端口 47823
+
+Mac 向每个网卡的 IPv4 广播地址发一个数据报，Windows 服务向来源地址单播应答。每个数据报一行 ASCII。
+
+| Mac 发 | Windows 应答 | 什么时候应答 |
+|---|---|---|
+| `TU1 DISCOVER` | `TU1 UNPAIRED <b64 电脑名>` | **没有配对**，并且控制台有人登录、没锁屏。已配对的电脑不应答 |
+| `TU1 FIND <key id>` | `TU1 PAIRED <b64 电脑名>` | 已配对，并且 key id 和配对的公钥一致（地址变了以后 Mac 靠它重新找到这台电脑） |
+
+- 电脑名是 UTF-8 再标准 base64。
+- key id = SHA-256(公钥 65 字节) 的前 8 字节，标准 base64。
+- Windows 的地址就是应答数据报的来源地址。
+
+### 配对：TCP，接在 `ERR not-paired` 后面
+
+```
+Mac                                         Windows（未配对）
+ │ ── TCP connect ─────────────────────────▶ │
+ │ ◀──────────── "ERR not-paired"            │  不断开，等 5 秒
+ │ ── "PAIR <b64 公钥> <b64 Mac 名>" ───────▶ │
+ │                                           │  弹出确认框（最多 60 秒）
+ │ ◀──────────── "OK" | "ERR <code>"         │
+```
+
+- Mac 名是 UTF-8 再标准 base64；Windows 去掉控制字符、最多显示 64 个字符，后面加上来源 IP。
+- 确认框显示 Mac 名和**配对码**，Mac 上显示同一个码：SHA-256(公钥) 前 4 字节按大端读成整数，对 1 000 000 取余，写成 `123 456`。
+- 确认框只在控制台有人登录、没锁屏时弹出（锁屏时弹出的话，站在电脑前的任何人都能点「确定」）。默认按钮是「取消」。
+- 点「确定」后保存公钥，回 `OK`。从此这台电脑不再应答 `TU1 DISCOVER`。
+- 换一台 Mac 或换密钥：在 Windows 管理员终端运行 `TouchUnlockService.exe unpair`。
+
+测试向量：公钥 = `04` 接 `01`…`40`（64 字节）时，配对码是 `751 787`，key id 是 `DtOmq5V/9vU=`。
+
 ## 错误码
 
 | code | 含义 | 客户端提示建议 |
 |---|---|---|
 | `not-locked` | Windows 未锁屏（锁屏组件未连接） | Windows 当前没有锁屏 |
-| `not-paired` | Windows 端未配对公钥 | 先在 Windows 运行 `pair` |
-| `bad-request` | 未收到合法 `UNLOCK` 行或超时 | 协议错误 / 超时 |
+| `not-paired` | Windows 端未配对公钥（之后可以发 `PAIR`） | 先配对 |
+| `bad-request` | 未收到合法 `UNLOCK` / `PAIR` 行或超时 | 协议错误 / 超时 |
 | `bad-signature` | 验签失败（服务端会延迟 2 秒再回复） | 密钥不匹配，需重新配对 |
 | `no-credential` | Windows 端未保存密码 | 先在 Windows 运行 `set-credential` |
+| `pair-rejected` | 用户在确认框点了「取消」 | 在 Windows 上被拒绝了 |
+| `pair-timeout` | 60 秒内没人回答确认框 | 没人点确定 |
+| `pair-unavailable` | 控制台没人登录或锁着屏，不能弹确认框 | 先登录并解锁 Windows |
+| `pair-failed` | 点了确定但公钥没存上（或期间已被别的密钥配对） | 看 Windows 日志 |
 
 ## 安全说明
 
 - 每个连接用新 nonce，签名不可重放。
 - 密码只保存在 Windows（LSA private data），永不经过网络。
 - 传输不加密：被窃听最多看到 nonce 与一次性签名，无法复用。
-- 防火墙规则只放行本地子网。
+- 防火墙规则只放行本地子网（TCP 和 UDP 各一条）。
+- 网络配对要有人在已解锁的 Windows 桌面上点「确定」并核对配对码；同一网络里的其他机器可以让确认框弹出来，但不能替用户点。
+- 已配对的电脑对 `TU1 DISCOVER` 不应答；对 `TU1 FIND` 只在 key id 一致时应答，key id 由公钥算出，不是秘密，泄露的只是「这台电脑装了 touchUnlock」。

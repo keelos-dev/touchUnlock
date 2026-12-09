@@ -6,6 +6,8 @@ let usage = """
   touchunlock keygen [--force]          生成密钥，输出公钥
   touchunlock pubkey                    输出已保存密钥的公钥
   touchunlock set-host <host>[:port]    保存默认 Windows 地址（默认端口 \(HostPort.defaultPort)）
+  touchunlock scan                      列出同一网络里还没有配对的 Windows
+  touchunlock pair <host>[:port]        生成密钥（没有的话）并发给 Windows，在那边点「确定」
   touchunlock unlock [host[:port]]      用 Touch ID 解锁 Windows
   touchunlock update [--check] [--pre]  升级到最新版（--check 只检查；--pre 连测试版也算）
   touchunlock version                   输出版本
@@ -48,12 +50,43 @@ func runCommand(_ arguments: [String]) throws {
         try store.saveHost(host)
         print("默认地址已保存：\(host)")
 
+    case "scan":
+        guard rest.isEmpty else { throw UsageError() }
+        let found = Discovery.unpaired()
+        if found.isEmpty {
+            printError("没有找到还没配对的 Windows（要装好 touchUnlock、有人登录并且没锁屏、在同一个网络里）")
+        }
+        for pc in found {
+            print("\(pc.address)\t\(pc.name)")
+        }
+
+    case "pair":
+        guard rest.count == 1 else { throw UsageError() }
+        let target = try HostPort(parsing: rest[0])
+        if !store.hasKey {
+            try store.saveKey(EnclaveKey.generate().blob)
+        }
+        let publicKey = try EnclaveKey.publicKey(blob: store.loadKey())
+        try Pairing.run(target: target, publicKey: publicKey, macName: Host.current().localizedName ?? "Mac") {
+            print("请在 Windows 上点「确定」。配对码 \(Discovery.code(of: publicKey))")
+        }
+        try store.saveHost(target)
+        try store.saveName(nil)
+        print("配对好了")
+
     case "unlock":
         guard rest.count <= 1 else { throw UsageError() }
-        let target = try rest.first.map(HostPort.init(parsing:)) ?? store.loadHost()
         let blob = try store.loadKey()
-        try Unlock.run(target: target) { message in
-            try EnclaveKey.sign(message, blob: blob, reason: "解锁 Windows (\(target.host))")
+        if let typed = rest.first {
+            let target = try HostPort(parsing: typed)
+            try Unlock.run(target: target) { message in
+                try EnclaveKey.sign(message, blob: blob, reason: "解锁 Windows (\(target.host))")
+            }
+        } else {
+            let name = try store.loadName() ?? store.loadHost().host
+            try Unlock.run(store: store) { message in
+                try EnclaveKey.sign(message, blob: blob, reason: "解锁 Windows (\(name))")
+            }
         }
         print("已解锁")
 

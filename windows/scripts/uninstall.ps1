@@ -19,6 +19,6 @@ if (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue) {
 }
 if (Test-Path $Exe) { & $Exe clear }
 
-Get-NetFirewallRule -DisplayName 'touchUnlock' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+Get-NetFirewallRule -DisplayName 'touchUnlock*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 if (Test-Path $InstallDir) { Remove-Item $InstallDir -Recurse -Force }
 Write-Host 'uninstalled.'

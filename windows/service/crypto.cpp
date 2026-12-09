@@ -68,6 +68,14 @@ std::optional<std::vector<BYTE>> Base64Decode(const std::string& text) {
     return data;
 }
 
+std::vector<BYTE> Sha256(const std::vector<BYTE>& data) {
+    std::vector<BYTE> hash(kSha256Size);
+    NTSTATUS status = BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0,
+                                 const_cast<PUCHAR>(data.data()), static_cast<ULONG>(data.size()),
+                                 hash.data(), static_cast<ULONG>(hash.size()));
+    return BCRYPT_SUCCESS(status) ? hash : std::vector<BYTE>{};
+}
+
 bool IsValidP256PublicKey(const std::vector<BYTE>& x963) {
     BCRYPT_KEY_HANDLE key = ImportPublicKey(x963);
     if (key == nullptr) {
@@ -82,18 +90,15 @@ bool VerifySignature(const std::vector<BYTE>& x963PublicKey, const std::vector<B
     if (rawSignature.size() != kRawSignatureSize) {
         return false;
     }
-    BYTE hash[kSha256Size];
-    NTSTATUS status = BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0,
-                                 const_cast<PUCHAR>(message.data()),
-                                 static_cast<ULONG>(message.size()), hash, sizeof(hash));
-    if (!BCRYPT_SUCCESS(status)) {
+    std::vector<BYTE> hash = Sha256(message);
+    if (hash.empty()) {
         return false;
     }
     BCRYPT_KEY_HANDLE key = ImportPublicKey(x963PublicKey);
     if (key == nullptr) {
         return false;
     }
-    status = BCryptVerifySignature(key, nullptr, hash, sizeof(hash),
+    NTSTATUS status = BCryptVerifySignature(key, nullptr, hash.data(), static_cast<ULONG>(hash.size()),
                                    const_cast<PUCHAR>(rawSignature.data()),
                                    static_cast<ULONG>(rawSignature.size()), 0);
     BCryptDestroyKey(key);

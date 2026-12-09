@@ -7,6 +7,7 @@
 #include "config.h"
 #include "crypto.h"
 #include "log.h"
+#include "pairing.h"
 
 namespace tu {
 namespace {
@@ -17,6 +18,22 @@ constexpr size_t kMaxLineBytes = 512;
 constexpr DWORD kRecvTimeoutMs = 30000;  // covers the Touch ID prompt on the Mac
 constexpr DWORD kSendTimeoutMs = 5000;
 constexpr DWORD kBadSignatureDelayMs = 2000;
+constexpr DWORD kPairLineTimeoutMs = 5000;  // the Mac sends PAIR right after the greeting
+constexpr size_t kMaxMacNameChars = 64;
+constexpr size_t kMaxDatagramBytes = 512;
+
+// The text of one datagram without trailing line ends.
+std::string TrimLine(const char* data, int size) {
+    std::string text(data, static_cast<size_t>(size));
+    while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) {
+        text.pop_back();
+    }
+    return text;
+}
+
+std::vector<BYTE> ToBytes(const std::string& text) {
+    return std::vector<BYTE>(text.begin(), text.end());
+}
 
 bool SendLine(SOCKET s, const std::string& line) {
     const std::string data = line + "\n";
@@ -88,6 +105,24 @@ bool NetServer::Start(uint16_t port) {
     }
     log::Write(L"net: listening on port " + std::to_wstring(port));
     thread_ = std::thread(&NetServer::AcceptLoop, this);
+
+    // Discovery is IPv4 broadcast only. Without it the Mac can still be given the address by hand.
+    discovery_ = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    sockaddr_in udp{};
+    udp.sin_family = AF_INET;
+    udp.sin_addr.s_addr = htonl(INADDR_ANY);
+    udp.sin_port = htons(port);
+    if (discovery_ == INVALID_SOCKET ||
+        bind(discovery_, reinterpret_cast<sockaddr*>(&udp), sizeof(udp)) == SOCKET_ERROR) {
+        log::Write(L"net: discovery socket on UDP port " + std::to_wstring(port) +
+                   L" failed, error " + std::to_wstring(WSAGetLastError()));
+        if (discovery_ != INVALID_SOCKET) {
+            closesocket(discovery_);
+            discovery_ = INVALID_SOCKET;
+        }
+    } else {
+        discoveryThread_ = std::thread(&NetServer::DiscoveryLoop, this);
+    }
     return true;
 }
 
@@ -96,8 +131,57 @@ void NetServer::Stop() {
         closesocket(listener_);  // unblocks accept()
         listener_ = INVALID_SOCKET;
     }
+    if (discovery_ != INVALID_SOCKET) {
+        closesocket(discovery_);  // unblocks recvfrom()
+        discovery_ = INVALID_SOCKET;
+    }
     if (thread_.joinable()) {
         thread_.join();
+    }
+    if (discoveryThread_.joinable()) {
+        discoveryThread_.join();
+    }
+}
+
+// Answers the Mac app's broadcasts:
+//   "TU1 DISCOVER"       -> "TU1 UNPAIRED <base64 name>"  only while no Mac is paired and
+//                           the console is unlocked (a paired PC stays silent)
+//   "TU1 FIND <key id>"  -> "TU1 PAIRED <base64 name>"    only to the paired Mac's key id
+//                           (so it finds this PC again after its address changed)
+void NetServer::DiscoveryLoop() {
+    const SOCKET s = discovery_;
+    char buffer[kMaxDatagramBytes];
+    for (;;) {
+        sockaddr_in from{};
+        int fromLen = sizeof(from);
+        const int n = recvfrom(s, buffer, static_cast<int>(sizeof(buffer)), 0, reinterpret_cast<sockaddr*>(&from),
+                               &fromLen);
+        if (n == SOCKET_ERROR) {
+            const int error = WSAGetLastError();
+            if (error == WSAEMSGSIZE || error == WSAECONNRESET) {
+                continue;  // an oversized datagram, or an ICMP error for an earlier reply
+            }
+            return;  // socket closed by Stop()
+        }
+        const std::string request = TrimLine(buffer, n);
+        const auto publicKey = config::LoadPublicKey();
+        std::string reply;
+        constexpr char kFindPrefix[] = "TU1 FIND ";
+        if (request == "TU1 DISCOVER") {
+            if (!publicKey && pairing::ConsoleUnlocked()) {
+                reply = "TU1 UNPAIRED ";
+            }
+        } else if (request.rfind(kFindPrefix, 0) == 0) {
+            if (publicKey && request.substr(sizeof(kFindPrefix) - 1) == pairing::KeyId(*publicKey)) {
+                reply = "TU1 PAIRED ";
+            }
+        }
+        if (reply.empty()) {
+            continue;
+        }
+        reply += crypto::Base64Encode(ToBytes(pairing::ComputerNameUtf8())) + "\n";
+        sendto(s, reply.data(), static_cast<int>(reply.size()), 0,
+               reinterpret_cast<const sockaddr*>(&from), fromLen);
     }
 }
 
@@ -120,15 +204,14 @@ void NetServer::AcceptLoop() {
 }
 
 void NetServer::HandleClient(SOCKET client, const std::wstring& peer) {
+    const auto publicKey = config::LoadPublicKey();
+    if (!publicKey) {
+        HandlePairing(client, peer);
+        return;
+    }
     if (!pipes_.HasClients()) {
         log::Write(L"net: " + peer + L" rejected, workstation not locked");
         SendLine(client, "ERR not-locked");
-        return;
-    }
-    const auto publicKey = config::LoadPublicKey();
-    if (!publicKey) {
-        log::Write(L"net: " + peer + L" rejected, no Mac paired");
-        SendLine(client, "ERR not-paired");
         return;
     }
     const std::vector<BYTE> nonce = crypto::RandomBytes(kNonceSize);
@@ -154,6 +237,65 @@ void NetServer::HandleClient(SOCKET client, const std::wstring& peer) {
         return;
     }
     SendLine(client, Unlock(peer));
+}
+
+// No Mac is paired: says so, and takes a PAIR request if the client sends one.
+void NetServer::HandlePairing(SOCKET client, const std::wstring& peer) {
+    if (!SendLine(client, "ERR not-paired")) {
+        return;
+    }
+    setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&kPairLineTimeoutMs),
+               sizeof(kPairLineTimeoutMs));
+    const auto line = RecvLine(client);
+    if (!line) {
+        log::Write(L"net: " + peer + L" rejected, no Mac paired");
+        return;
+    }
+    // "PAIR <base64 public key> <base64 UTF-8 Mac name>"
+    constexpr char kPairPrefix[] = "PAIR ";
+    const size_t space = line->find(' ', sizeof(kPairPrefix) - 1);
+    if (line->rfind(kPairPrefix, 0) != 0 || space == std::string::npos) {
+        SendLine(client, "ERR bad-request");
+        return;
+    }
+    const auto key = crypto::Base64Decode(line->substr(sizeof(kPairPrefix) - 1, space - (sizeof(kPairPrefix) - 1)));
+    const auto nameBytes = crypto::Base64Decode(line->substr(space + 1));
+    if (!key || !crypto::IsValidP256PublicKey(*key) || !nameBytes) {
+        SendLine(client, "ERR bad-request");
+        return;
+    }
+    std::wstring macName =
+        pairing::DisplayName(std::string(nameBytes->begin(), nameBytes->end()), kMaxMacNameChars);
+    if (macName.empty()) {
+        macName = L"Mac";
+    }
+    macName += L" (" + peer + L")";
+
+    log::Write(L"net: " + peer + L" asks to pair, code " + pairing::Code(*key));
+    switch (pairing::AskUser(macName, *key)) {
+        case pairing::Answer::Accepted:
+            break;
+        case pairing::Answer::Rejected:
+            log::Write(L"net: pairing with " + peer + L" rejected by the user");
+            SendLine(client, "ERR pair-rejected");
+            return;
+        case pairing::Answer::TimedOut:
+            log::Write(L"net: pairing with " + peer + L" not answered");
+            SendLine(client, "ERR pair-timeout");
+            return;
+        case pairing::Answer::Unavailable:
+            log::Write(L"net: pairing with " + peer + L" refused, console locked or nobody logged on");
+            SendLine(client, "ERR pair-unavailable");
+            return;
+    }
+    // (an administrator may have paired another key by hand while the dialog was up)
+    if (config::LoadPublicKey() || !config::SavePublicKey(*key)) {
+        log::Write(L"net: pairing with " + peer + L" accepted, but the key was not saved");
+        SendLine(client, "ERR pair-failed");
+        return;
+    }
+    log::Write(L"net: paired with " + peer);
+    SendLine(client, "OK");
 }
 
 std::string NetServer::Unlock(const std::wstring& peer) {

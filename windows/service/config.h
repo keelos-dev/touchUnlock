@@ -29,6 +29,9 @@ void Wipe(std::wstring& secret);
 bool SavePublicKey(const std::vector<BYTE>& x963);
 std::optional<std::vector<BYTE>> LoadPublicKey();
 
+// Removes the paired public key only (the stored password stays).
+bool ClearPublicKey();
+
 bool SaveCredential(const std::wstring& user, const std::wstring& password);
 std::optional<Credential> LoadCredential();
 

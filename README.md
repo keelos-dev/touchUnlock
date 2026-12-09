@@ -34,9 +34,11 @@ cmake --build build
 ```powershell
 .\windows\scripts\install.ps1
 & "$env:ProgramFiles\touchUnlock\TouchUnlockService.exe" set-credential <本地用户名>
-& "$env:ProgramFiles\touchUnlock\TouchUnlockService.exe" pair <Mac keygen 输出的公钥>
 & "$env:ProgramFiles\touchUnlock\TouchUnlockService.exe" status
 ```
+
+然后在 Mac 上打开 touchUnlock 配对（见下面）。其他命令：`unpair` 忘掉已配对的 Mac（保留密码），`pair <公钥>` 手动配对，`clear` 清掉公钥和密码。
+从旧版本升级时重新运行一次 `install.ps1`：它会加上查找用的 UDP 防火墙规则。
 
 `set-credential` 会先用 `LogonUser` 验证密码再保存。改了 Windows 密码后要重新运行。
 
@@ -61,16 +63,20 @@ touchUnlock.app，源码在 [mac/](mac/)。需要带 Touch ID 的 Mac（Apple Si
 
 ### 使用
 
-窗口里从上到下三步：
+1. 先在 Windows 上装好并运行过 `set-credential`（见上面），保持登录、不要锁屏。
+2. 打开 touchUnlock。它会列出同一网络里**还没有配对**的 Windows，点「配对」。
+3. Windows 上弹出确认框，核对两边显示的 6 位配对码一样，点「确定」。配对只需要做一次。
+4. 以后 Windows 锁着屏时点 **用 Touch ID 解锁**，按一下指纹。Windows 没锁屏时直接提示，不弹 Touch ID。
 
-1. **生成密钥**，点「拷贝配对命令」，粘贴到 Windows 的管理员终端运行（在 `C:\Program Files\touchUnlock` 目录下）。只需要做一次。
-2. 填 **Windows 的地址**：IP、主机名（含 `.local`）、IPv6 都可以，端口不是 47823 时写成 `host:port`。
-3. Windows 锁着屏时点 **用 Touch ID 解锁 Windows**，按一下指纹。Windows 没锁屏时直接提示，不弹 Touch ID。
+密钥在第一次配对时自动生成。已经配对的 Windows 不会再出现在列表里；Windows 的地址变了，Mac 会自己重新找到它。
+找不到时展开「手动填地址」：可以直接填地址配对，也可以用老办法，拷贝配对命令到 Windows 管理员终端运行。
 
 关掉窗口后程序留在菜单栏（开锁图标），菜单里也能解锁。还可以：
 
 - 在任何地方按 **⌃⌥U** 解锁（窗口里可以关掉）。
 - 勾上「登录时打开」。
+
+换一台 Mac、或者重新生成了密钥：先在 Windows 管理员终端运行 `TouchUnlockService.exe unpair`，再重新配对。
 
 ### 升级
 
@@ -87,7 +93,9 @@ touchUnlock.app，源码在 [mac/](mac/)。需要带 Touch ID 的 Mac（Apple Si
 
 | 命令 | 作用 |
 |---|---|
-| `keygen [--force]` | 生成密钥；已有密钥时要加 `--force` 才覆盖（之后要在 Windows 上重新 `pair`） |
+| `scan` | 列出同一网络里还没有配对的 Windows |
+| `pair <host>[:port]` | 把公钥发给 Windows（没有密钥就先生成），在 Windows 上点「确定」 |
+| `keygen [--force]` | 生成密钥；已有密钥时要加 `--force` 才覆盖（之后 Windows 上要 `unpair` 再重新配对） |
 | `pubkey` | 输出公钥 |
 | `set-host <host>[:port]` | 保存默认 Windows 地址，默认端口 47823 |
 | `unlock [host[:port]]` | 解锁；成功退出码为 0，失败非 0，原因输出到 stderr |
@@ -98,7 +106,7 @@ touchUnlock.app，源码在 [mac/](mac/)。需要带 Touch ID 的 Mac（Apple Si
 
 - 私钥在 Secure Enclave 里生成，每次签名都要 Touch ID。`~/.touchunlock/key` 存的是只有本机 Secure Enclave 能用的加密数据，拷到别的 Mac 上没用。
 - 增删指纹后密钥作废，要重新生成并在 Windows 上重新配对。
-- 配置目录 `~/.touchunlock`（权限 0700）：`key`、`host`。环境变量 `TOUCHUNLOCK_DIR` 可以换目录。
+- 配置目录 `~/.touchunlock`（权限 0700）：`key`、`host`、`name`。环境变量 `TOUCHUNLOCK_DIR` 可以换目录。
 
 ### 从源码编译
 
@@ -113,8 +121,9 @@ swift test                  # 用软件密钥和本地假服务端走一遍协�
 
 ### 实测情况
 
-- 在没有 Touch ID 的 Mac mini M4 上测过：界面、全局快捷键、协议（对着本地假服务端）、升级。Secure Enclave 密钥在 ad-hoc 签名和 Developer ID 签名下都能创建和使用。
+- 在没有 Touch ID 的 Mac mini M4 上测过：界面、查找和配对、全局快捷键、协议（都对着本地假服务端）、升级。Secure Enclave 密钥在 ad-hoc 签名和 Developer ID 签名下都能创建和使用。
 - 待在带 Touch ID 的 Mac 上实测：Touch ID 弹窗，以及和 Windows 端的联调。
+- Windows 端的查找和网络配对（确认框）是在 Mac 上写的，还没有在 Windows 上编译和运行过。
 
 ## 注意
 

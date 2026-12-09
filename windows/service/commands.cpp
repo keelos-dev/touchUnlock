@@ -78,6 +78,15 @@ int Pair(const wchar_t* base64PublicKey) {
     return 0;
 }
 
+int Unpair() {
+    if (!config::ClearPublicKey()) {
+        fwprintf(stderr, L"Failed to remove the public key (run as administrator).\n");
+        return 1;
+    }
+    fwprintf(stdout, L"Mac unpaired. This PC answers the Mac app's search again while it is unlocked.\n");
+    return 0;
+}
+
 int SetCredential(const wchar_t* user) {
     std::wstring password = ReadPassword(L"Windows password: ");
     if (password.empty()) {

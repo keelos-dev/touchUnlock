@@ -20,6 +20,7 @@ public struct Store {
 
     private var keyURL: URL { directory.appendingPathComponent("key") }
     private var hostURL: URL { directory.appendingPathComponent("host") }
+    private var nameURL: URL { directory.appendingPathComponent("name") }
 
     public var hasKey: Bool {
         FileManager.default.fileExists(atPath: keyURL.path)
@@ -45,6 +46,27 @@ public struct Store {
 
     public func saveHost(_ host: HostPort) throws {
         try write(Data((host.description + "\n").utf8), to: hostURL)
+    }
+
+    /// Forgets the Windows PC (the key stays).
+    public func clearHost() {
+        try? FileManager.default.removeItem(at: hostURL)
+        try? FileManager.default.removeItem(at: nameURL)
+    }
+
+    /// The paired PC's own name, as it told it when it was found.
+    public func loadName() -> String? {
+        guard let text = try? String(contentsOf: nameURL, encoding: .utf8) else { return nil }
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? nil : name
+    }
+
+    public func saveName(_ name: String?) throws {
+        if let name, !name.isEmpty {
+            try write(Data((name + "\n").utf8), to: nameURL)
+        } else {
+            try? FileManager.default.removeItem(at: nameURL)
+        }
     }
 
     private func write(_ data: Data, to url: URL) throws {

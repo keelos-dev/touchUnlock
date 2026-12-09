@@ -5,6 +5,7 @@ namespace tu::commands {
 
 int Pair(const wchar_t* base64PublicKey);
 int SetCredential(const wchar_t* user);
+int Unpair();
 int Status();
 int Clear();
 

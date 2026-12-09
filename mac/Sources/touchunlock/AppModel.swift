@@ -24,6 +24,14 @@ final class AppModel: ObservableObject {
     }
 
     @Published var publicKey: String?
+    /// The PC this Mac unlocks, once paired (or once its address was entered by hand).
+    @Published var paired: HostPort?
+    @Published var pcName: String?
+    /// The unpaired PCs the last search found.
+    @Published var found: [Discovery.Found] = []
+    @Published var searching = false
+    @Published var hasSearched = false
+    /// The address field of pairing by hand.
     @Published var host: String
     @Published var status: Status = .idle
     @Published var update: UpdateState = .idle
@@ -38,7 +46,10 @@ final class AppModel: ObservableObject {
 
     init() {
         UserDefaults.standard.register(defaults: [Self.hotKeyDefault: true])
-        host = (try? store.loadHost()).map(Self.shown) ?? ""
+        let saved = try? store.loadHost()
+        paired = saved
+        pcName = store.loadName()
+        host = saved.map(Self.shown) ?? ""
         hotKeyOn = UserDefaults.standard.bool(forKey: Self.hotKeyDefault)
         opensAtLogin = SMAppService.mainApp.status == .enabled
         publicKey = (try? store.loadKey()).flatMap { try? EnclaveKey.publicKey(blob: $0) }?.base64EncodedString()
@@ -47,7 +58,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Without the port when it is the default one.
-    private static func shown(_ host: HostPort) -> String {
+    static func shown(_ host: HostPort) -> String {
         host.port == HostPort.defaultPort && !host.host.contains(":") ? host.host : host.description
     }
 
@@ -62,15 +73,129 @@ final class AppModel: ObservableObject {
 
     // MARK: Key
 
+    /// A new key. The PC paired with the old one no longer accepts this Mac.
     func generateKey() {
         do {
+            let hadKey = publicKey != nil
             let key = try EnclaveKey.generate()
             try store.saveKey(key.blob)
             publicKey = key.publicKey.base64EncodedString()
-            status = .done("密钥已生成。把公钥拿到 Windows 上配对")
+            if hadKey {
+                forgetPC()
+                status = .done("密钥换好了。Windows 上要先运行 TouchUnlockService.exe unpair，再重新配对")
+            } else {
+                status = .idle
+            }
         } catch {
             status = .failed(Self.message(error))
         }
+    }
+
+    /// The key's public half, made first if there is none yet (that takes no Touch ID).
+    private func ensureKey() throws -> Data {
+        if publicKey == nil {
+            let key = try EnclaveKey.generate()
+            try store.saveKey(key.blob)
+            publicKey = key.publicKey.base64EncodedString()
+        }
+        return try EnclaveKey.publicKey(blob: store.loadKey())
+    }
+
+    // MARK: Find and pair
+
+    func search() {
+        guard !searching else { return }
+        searching = true
+        work.async {
+            let found = Discovery.unpaired()
+            DispatchQueue.main.async {
+                self.found = found
+                self.searching = false
+                self.hasSearched = true
+            }
+        }
+    }
+
+    func pair(with pc: Discovery.Found) {
+        pair(target: HostPort(host: pc.address), name: pc.name)
+    }
+
+    /// Pairing with the address typed in by hand.
+    func pairWithTypedAddress() {
+        do {
+            pair(target: try HostPort(parsing: host), name: nil)
+        } catch {
+            status = .failed(Self.message(error))
+        }
+    }
+
+    private func pair(target: HostPort, name: String?) {
+        guard !isWorking else { return }
+        let publicKey: Data
+        do {
+            publicKey = try ensureKey()
+        } catch {
+            status = .failed(Self.message(error))
+            return
+        }
+        let shownName = name ?? target.host
+        let code = Discovery.code(of: publicKey)
+        let macName = Host.current().localizedName ?? "Mac"
+        status = .working("正在连接 \(shownName)…")
+        work.async {
+            var result: Result<Void, Error> = .success(())
+            do {
+                try Pairing.run(target: target, publicKey: publicKey, macName: macName) {
+                    DispatchQueue.main.async {
+                        self.status = .working("请在 \(shownName) 上点「确定」。配对码 \(code)")
+                    }
+                }
+            } catch {
+                result = .failure(error)
+            }
+            DispatchQueue.main.async {
+                switch result {
+                case .success:
+                    self.remember(target, name: name)
+                    self.status = .done("配对好了。\(shownName) 锁屏后就可以用 Touch ID 解锁")
+                case .failure(let error):
+                    self.status = .failed(Self.message(error))
+                }
+            }
+        }
+    }
+
+    private func remember(_ target: HostPort, name: String?) {
+        do {
+            try store.saveHost(target)
+            try store.saveName(name)
+            paired = target
+            pcName = name
+            host = Self.shown(target)
+            found = []
+        } catch {
+            status = .failed(Self.message(error))
+        }
+    }
+
+    /// For a PC that was paired by the command on Windows: only its address is kept.
+    func useTypedAddress() {
+        do {
+            remember(try HostPort(parsing: host), name: nil)
+            status = .idle
+        } catch {
+            status = .failed(Self.message(error))
+        }
+    }
+
+    /// Forgets the PC on this Mac. (The PC keeps the key until `unpair` is run there.)
+    func forgetPC() {
+        store.clearHost()
+        paired = nil
+        pcName = nil
+        host = ""
+        hasSearched = false
+        status = .idle
     }
 
     func copy(_ text: String?) {
@@ -82,45 +207,30 @@ final class AppModel: ObservableObject {
 
     // MARK: Unlock
 
-    /// Saves the address when it reads as one. Returns it.
-    @discardableResult
-    func saveHost() -> HostPort? {
-        let text = host.trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty else { return nil }
-        do {
-            let parsed = try HostPort(parsing: text)
-            try store.saveHost(parsed)
-            return parsed
-        } catch {
-            status = .failed(Self.message(error))
-            return nil
-        }
-    }
-
     func unlock() {
         guard !isWorking else { return }
-        guard publicKey != nil, let blob = try? store.loadKey() else {
-            status = .failed("还没有密钥：先生成密钥并在 Windows 上配对")
+        guard let target = paired, let blob = try? store.loadKey() else {
+            status = .failed("还没有配对：先打开 touchUnlock 选一台 Windows 配对")
             return
         }
-        guard !host.trimmingCharacters(in: .whitespaces).isEmpty else {
-            status = .failed("先填 Windows 的地址")
-            return
-        }
-        guard let target = saveHost() else { return }
-        status = .working("正在连接 \(target.host)…")
+        let shownName = pcName ?? target.host
+        status = .working("正在连接 \(shownName)…")
         work.async {
             let result: Status
             do {
-                try Unlock.run(target: target) { message in
+                try Unlock.run(store: self.store) { message in
                     DispatchQueue.main.async { self.status = .working("请按 Touch ID") }
-                    return try EnclaveKey.sign(message, blob: blob, reason: "解锁 Windows (\(target.host))")
+                    return try EnclaveKey.sign(message, blob: blob, reason: "解锁 Windows (\(shownName))")
                 }
                 result = .done("已解锁")
             } catch {
                 result = .failed(Self.message(error))
             }
-            DispatchQueue.main.async { self.status = result }
+            DispatchQueue.main.async {
+                // (the address may have been found anew)
+                self.paired = (try? self.store.loadHost()) ?? self.paired
+                self.status = result
+            }
         }
     }
 

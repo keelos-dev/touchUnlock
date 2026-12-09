@@ -13,6 +13,9 @@ std::vector<BYTE> RandomBytes(size_t count);
 std::string Base64Encode(const std::vector<BYTE>& data);
 std::optional<std::vector<BYTE>> Base64Decode(const std::string& text);
 
+// SHA-256 of data (32 bytes); empty on failure.
+std::vector<BYTE> Sha256(const std::vector<BYTE>& data);
+
 // True if x963 is a valid uncompressed P-256 public key (04 || X || Y).
 bool IsValidP256PublicKey(const std::vector<BYTE>& x963);
 

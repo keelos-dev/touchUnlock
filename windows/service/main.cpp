@@ -83,8 +83,10 @@ int RunConsole() {
 void PrintUsage() {
     fwprintf(stdout,
              L"Usage (run as administrator):\n"
-             L"  TouchUnlockService pair <base64-public-key>  pair the Mac (key from `touchunlock keygen`)\n"
              L"  TouchUnlockService set-credential <user>     store the local account password\n"
+             L"  TouchUnlockService pair <base64-public-key>  pair a Mac by hand (normally the Mac app\n"
+             L"                                               finds this PC and you accept a dialog)\n"
+             L"  TouchUnlockService unpair                    forget the paired Mac (keeps the password)\n"
              L"  TouchUnlockService status                    show configuration\n"
              L"  TouchUnlockService clear                     remove public key and password\n"
              L"  TouchUnlockService run                       run in console for debugging\n"
@@ -119,6 +121,8 @@ int wmain(int argc, wchar_t** argv) {
         rc = tu::commands::Pair(argv[2]);
     } else if (argc == 3 && wcscmp(argv[1], L"set-credential") == 0) {
         rc = tu::commands::SetCredential(argv[2]);
+    } else if (argc == 2 && wcscmp(argv[1], L"unpair") == 0) {
+        rc = tu::commands::Unpair();
     } else if (argc == 2 && wcscmp(argv[1], L"status") == 0) {
         rc = tu::commands::Status();
     } else if (argc == 2 && wcscmp(argv[1], L"clear") == 0) {

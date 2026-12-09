@@ -53,21 +53,25 @@ struct MenuBarMenu: View {
 struct MainView: View {
     @EnvironmentObject private var model: AppModel
     @State private var confirmsNewKey = false
+    @State private var confirmsForget = false
+    @State private var showsManual = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            step(1, "这台 Mac 的密钥") { keySection }
-            step(2, "Windows 的地址") {
-                TextField("例如 192.168.1.20 或 my-pc.local", text: $model.host)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { model.saveHost() }
+        VStack(alignment: .leading, spacing: 16) {
+            if let paired = model.paired {
+                pairedSection(paired)
+            } else {
+                findSection
             }
-            step(3, "解锁") { unlockSection }
+            statusLine
             Divider()
             settings
         }
         .padding(22)
         .frame(width: 460)
+        .onAppear {
+            if model.paired == nil && !model.hasSearched { model.search() }
+        }
         .sheet(isPresented: updateSheetShown) {
             UpdateSheet()
                 .environmentObject(model)
@@ -75,84 +79,150 @@ struct MainView: View {
         .confirmationDialog("重新生成密钥？", isPresented: $confirmsNewKey) {
             Button("重新生成", role: .destructive) { model.generateKey() }
         } message: {
-            Text("旧密钥马上作废，要在 Windows 上用新公钥重新配对。")
+            Text("旧密钥马上作废。已配对的 Windows 上要先运行 TouchUnlockService.exe unpair，再重新配对。")
+        }
+        .confirmationDialog("换一台 Windows？", isPresented: $confirmsForget) {
+            Button("忘掉这台", role: .destructive) { model.forgetPC() }
+        } message: {
+            Text("这台 Mac 会忘掉现在这台 Windows。那台 Windows 上还留着这台 Mac 的密钥，要重新配对它得先在上面运行 TouchUnlockService.exe unpair。")
         }
     }
 
-    private func step<Content: View>(_ number: Int, _ title: String,
-                                     @ViewBuilder content: () -> Content) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text("\(number)")
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .foregroundColor(.white)
-                .frame(width: 22, height: 22)
-                .background(Circle().fill(Color.accentColor))
-            VStack(alignment: .leading, spacing: 8) {
-                Text(title).font(.headline)
-                content()
-            }
-        }
-    }
+    // MARK: Paired
 
-    @ViewBuilder private var keySection: some View {
-        if let key = model.publicKey {
-            Text(key)
-                .font(.system(size: 11, design: .monospaced))
-                .lineLimit(nil)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .textBackgroundColor)))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(nsColor: .separatorColor)))
-            Text("在 Windows 的管理员终端运行配对命令，只需要做一次。")
-                .font(.callout)
-                .foregroundColor(.secondary)
-            HStack {
-                Button("拷贝配对命令") { model.copy(model.pairCommand) }
-                Button("拷贝公钥") { model.copy(model.publicKey) }
+    private func pairedSection(_ paired: HostPort) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Image(systemName: "pc")
+                    .font(.system(size: 30))
+                    .foregroundColor(.accentColor)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.pcName ?? AppModel.shown(paired)).font(.title3.weight(.semibold))
+                    if model.pcName != nil {
+                        Text(AppModel.shown(paired)).font(.callout).foregroundColor(.secondary)
+                    }
+                }
                 Spacer()
-                Button("重新生成…") { confirmsNewKey = true }
+                Button("换一台…") { confirmsForget = true }
+                    .controlSize(.small)
             }
-        } else {
-            Text("密钥存在这台 Mac 的 Secure Enclave 里，每次使用都要按 Touch ID。")
-                .font(.callout)
-                .foregroundColor(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Button("生成密钥") { model.generateKey() }
-        }
-    }
-
-    private var unlockSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
             Button {
                 model.unlock()
             } label: {
-                Label("用 Touch ID 解锁 Windows", systemImage: "touchid")
+                Label("用 Touch ID 解锁", systemImage: "touchid")
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
-            .disabled(model.isWorking || model.publicKey == nil)
-            statusLine
+            .disabled(model.isWorking)
+        }
+    }
+
+    // MARK: Not paired yet
+
+    private var findSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("选择要解锁的 Windows").font(.title3.weight(.semibold))
+                Spacer()
+                if model.searching {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button {
+                        model.search()
+                    } label: {
+                        Label("重新查找", systemImage: "arrow.clockwise")
+                    }
+                    .controlSize(.small)
+                }
+            }
+            if model.found.isEmpty {
+                Text(model.searching || !model.hasSearched
+                     ? "正在查找同一网络里还没有配对的 Windows…"
+                     : "没有找到。Windows 上要装好 touchUnlock、有人登录并且没锁屏，和这台 Mac 在同一个网络里。第一次查找时 macOS 会问是否允许访问本地网络，要点允许。")
+                    .font(.callout)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 6)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(model.found) { pc in
+                        HStack(spacing: 10) {
+                            Image(systemName: "pc").font(.system(size: 20)).foregroundColor(.accentColor)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(pc.name)
+                                Text(pc.address).font(.caption).foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            Button("配对") { model.pair(with: pc) }
+                                .disabled(model.isWorking)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        if pc != model.found.last {
+                            Divider().padding(.leading, 40)
+                        }
+                    }
+                }
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .textBackgroundColor)))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(nsColor: .separatorColor)))
+                Text("点「配对」后，到那台 Windows 上核对配对码并点「确定」。")
+                    .font(.callout)
+                    .foregroundColor(.secondary)
+            }
+            DisclosureGroup("找不到？手动填地址", isExpanded: $showsManual) {
+                manualSection.padding(.top, 8)
+            }
+            .font(.callout)
+        }
+    }
+
+    private var manualSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                TextField("例如 192.168.1.20 或 my-pc.local", text: $model.host)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { model.pairWithTypedAddress() }
+                Button("配对") { model.pairWithTypedAddress() }
+                    .disabled(model.isWorking || model.host.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            if let key = model.publicKey {
+                Text("或者在 Windows 管理员终端用命令配对，然后点「只保存地址」：")
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(key)
+                    .font(.system(size: 10, design: .monospaced))
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                HStack {
+                    Button("拷贝配对命令") { model.copy(model.pairCommand) }
+                    Button("只保存地址") { model.useTypedAddress() }
+                        .disabled(model.host.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                .controlSize(.small)
+            }
         }
     }
 
     @ViewBuilder private var statusLine: some View {
         switch model.status {
         case .idle:
-            Text("Windows 锁屏时点这个按钮\(model.hotKeyOn && !model.hotKeyTaken ? "，或者按 \(HotKey.label)" : "")。")
-                .font(.callout).foregroundColor(.secondary)
+            if model.paired != nil {
+                Text("Windows 锁屏时点这个按钮\(model.hotKeyOn && !model.hotKeyTaken ? "，或者按 \(HotKey.label)" : "")。")
+                    .font(.callout).foregroundColor(.secondary)
+            }
         case .working(let text):
             HStack(spacing: 6) {
                 ProgressView().controlSize(.small)
-                Text(text).font(.callout)
+                Text(text).font(.callout.weight(.medium))
             }
         case .done(let text):
             Label(text, systemImage: "checkmark.circle.fill")
                 .font(.callout).foregroundColor(.green)
+                .fixedSize(horizontal: false, vertical: true)
         case .failed(let text):
             Label(text, systemImage: "exclamationmark.triangle.fill")
                 .font(.callout).foregroundColor(.red)
@@ -169,6 +239,13 @@ struct MainView: View {
                     .font(.callout).foregroundColor(.orange)
             }
             Toggle("登录时打开（留在菜单栏）", isOn: Binding(get: { model.opensAtLogin }, set: model.setOpensAtLogin))
+            HStack {
+                if model.publicKey != nil {
+                    Button("重新生成密钥…") { confirmsNewKey = true }
+                        .controlSize(.small)
+                }
+                Spacer()
+            }
             HStack {
                 Text("版本 \(BuildInfo.version)")
                     .font(.footnote).foregroundColor(.secondary)

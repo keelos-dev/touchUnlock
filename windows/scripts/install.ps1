@@ -41,7 +41,13 @@ if (-not (Get-NetFirewallRule -DisplayName 'touchUnlock' -ErrorAction SilentlyCo
         -RemoteAddress LocalSubnet -Program $Exe -Action Allow | Out-Null
 }
 
+# The Mac app finds this PC by a UDP broadcast on the same port.
+if (-not (Get-NetFirewallRule -DisplayName 'touchUnlock discovery' -ErrorAction SilentlyContinue)) {
+    New-NetFirewallRule -DisplayName 'touchUnlock discovery' -Direction Inbound -Protocol UDP -LocalPort $Port `
+        -RemoteAddress LocalSubnet -Program $Exe -Action Allow | Out-Null
+}
+
 Start-Service -Name $ServiceName
 Write-Host "installed. next:"
 Write-Host "  & '$Exe' set-credential <local-user-name>"
-Write-Host "  & '$Exe' pair <public-key-from-mac-keygen>"
+Write-Host "  then open touchUnlock on the Mac: it finds this PC, and you accept the pairing here."
