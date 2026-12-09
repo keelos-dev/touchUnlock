@@ -284,6 +284,7 @@ struct MainView: View {
                 Text("\(HotKey.label) 被别的程序占用了。")
                     .font(.callout).foregroundColor(.orange)
             }
+            Toggle("Windows 锁屏界面有人按键时，自动弹出 Touch ID", isOn: Binding(get: { model.autoPromptOn }, set: model.setAutoPrompt))
             Toggle("登录时打开（留在菜单栏）", isOn: Binding(get: { model.opensAtLogin }, set: model.setOpensAtLogin))
             HStack {
                 if model.publicKey != nil {

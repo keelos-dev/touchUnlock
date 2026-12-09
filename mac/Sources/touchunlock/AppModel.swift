@@ -1,4 +1,5 @@
 import AppKit
+import CoreGraphics
 import Foundation
 import ServiceManagement
 import TouchUnlockCore
@@ -38,15 +39,21 @@ final class AppModel: ObservableObject {
     @Published var update: UpdateState = .idle
     @Published var hotKeyOn: Bool
     @Published var hotKeyTaken = false
+    /// Touch ID comes up by itself when somebody is at the paired PC's lock screen.
+    @Published var autoPromptOn: Bool
     @Published var opensAtLogin: Bool
 
     private let store = Store()
     private let work = DispatchQueue(label: "touchunlock.work")
     private var hotKey: HotKey?
+    private var wakeListener: WakeListener?
+    private var lastWake = Date.distantPast
     private static let hotKeyDefault = "hotKey"
+    private static let autoPromptDefault = "autoPrompt"
 
     init() {
-        UserDefaults.standard.register(defaults: [Self.hotKeyDefault: true])
+        UserDefaults.standard.register(defaults: [Self.hotKeyDefault: true, Self.autoPromptDefault: true])
+        autoPromptOn = UserDefaults.standard.bool(forKey: Self.autoPromptDefault)
         let saved = try? store.loadHost()
         paired = saved
         pcName = store.loadName()
@@ -55,6 +62,7 @@ final class AppModel: ObservableObject {
         opensAtLogin = SMAppService.mainApp.status == .enabled
         publicKey = (try? store.loadKey()).flatMap { try? EnclaveKey.publicKey(blob: $0) }?.base64EncodedString()
         hotKey = HotKey { [weak self] in self?.unlock() }
+        applyAutoPrompt()
         // (the user comes back from System Settings with a fingerprint enrolled)
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
                                                object: nil, queue: .main) { [weak self] _ in
@@ -225,12 +233,53 @@ final class AppModel: ObservableObject {
 
     // MARK: Unlock
 
-    func unlock() {
-        guard !isWorking else { return }
-        guard let target = paired, let blob = try? store.loadKey() else {
-            status = .failed("还没有配对：先打开 touchUnlock 选一台 Windows 配对")
+    // MARK: Touch ID by itself
+
+    func setAutoPrompt(_ on: Bool) {
+        autoPromptOn = on
+        UserDefaults.standard.set(on, forKey: Self.autoPromptDefault)
+        applyAutoPrompt()
+    }
+
+    private func applyAutoPrompt() {
+        if autoPromptOn {
+            if wakeListener == nil {
+                wakeListener = WakeListener { [weak self] keyID in self?.woken(by: keyID) }
+            }
+        } else {
+            wakeListener = nil
+        }
+    }
+
+    /// Somebody is at a PC's lock screen. Touch ID comes up only for the PC paired with this
+    /// Mac's key, while this Mac itself is in use.
+    private func woken(by keyID: String) {
+        guard paired != nil, !isWorking, Date().timeIntervalSince(lastWake) > 3,
+              let key = publicKey.flatMap({ Data(base64Encoded: $0) }),
+              keyID == Discovery.keyID(of: key),
+              !Self.screenIsLocked() else {
             return
         }
+        lastWake = Date()
+        unlock(asked: false)
+    }
+
+    private static func screenIsLocked() -> Bool {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        return session?["CGSSessionScreenIsLocked"] as? Bool ?? false
+    }
+
+    /// `asked`: the user asked for it here. Otherwise the PC did (`woken`), and what is no
+    /// news to the user is not shown: the PC not locked after all, or not reachable.
+    func unlock(asked: Bool = true) {
+        guard !isWorking else { return }
+        guard let target = paired, let blob = try? store.loadKey() else {
+            if asked {
+                status = .failed("还没有配对：先打开 touchUnlock 选一台 Windows 配对")
+            }
+            return
+        }
+        let before = status
         let shownName = pcName ?? target.host
         status = .working("正在连接 \(shownName)…")
         work.async {
@@ -241,6 +290,8 @@ final class AppModel: ObservableObject {
                     return try EnclaveKey.sign(message, blob: blob, reason: "解锁 Windows (\(shownName))")
                 }
                 result = .done("已解锁")
+            } catch let error as TUError where !asked && (error.unreachable || error == TUError.server(code: "not-locked")) {
+                result = before
             } catch {
                 result = .failed(Self.message(error))
             }

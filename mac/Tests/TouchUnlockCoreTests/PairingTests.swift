@@ -84,6 +84,32 @@ final class PairingTests: XCTestCase {
         XCTAssertEqual(Discovery.query("TU1 FIND AAAAAAAAAAA=", expecting: "TU1 PAIRED ", wait: 0.5, targets: [responder.target]), [])
     }
 
+    func testWakeListenerHearsTheKeyID() {
+        let heard = expectation(description: "wake")
+        var keyID = ""
+        let listener = WakeListener(port: 47899, queue: .global()) { id in
+            keyID = id
+            heard.fulfill()
+        }
+        XCTAssertNotNil(listener)
+        let socket = Darwin.socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        defer { close(socket) }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        address.sin_port = UInt16(47899).bigEndian
+        for text in ["something else\n", "TU1 WAKE DtOmq5V/9vU=\n"] {
+            let datagram = Array(text.utf8)
+            withUnsafePointer(to: &address) { pointer in
+                pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    _ = sendto(socket, datagram, datagram.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                }
+            }
+        }
+        wait(for: [heard], timeout: 2)
+        XCTAssertEqual(keyID, "DtOmq5V/9vU=")
+    }
+
     func testPairingSendsKeyAndName() throws {
         var received = ""
         let server = try MockServer(greeting: "ERR not-paired") { line in

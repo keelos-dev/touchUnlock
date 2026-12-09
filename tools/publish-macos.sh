@@ -35,6 +35,16 @@ sha256 $SHA
 TXT
 PRE=
 [ "${1:-}" != "--pre" ] || PRE=--prerelease
-gh release create "$NAME" "$DMG" "$LOG" -R "$REPO" --target "$FULL_COMMIT" \
-    --title "touchUnlock $VER ($COMMIT)" --notes-file "$NOTES" $PRE
-gh release view "$NAME" -R "$REPO" --json url,assets -q '.url, .assets[].name'
+# The Windows program has releases of its own in the same repository (tools/publish-windows.ps1,
+# tags ending -windows); the Mac's end -macos.
+TAG="$NAME-macos"
+gh release create "$TAG" "$DMG" "$LOG" -R "$REPO" --target "$FULL_COMMIT" \
+    --title "touchUnlock $VER ($COMMIT) macOS" --notes-file "$NOTES" $PRE
+# One Mac release is kept (user, 2026-12-09: "只留这一版"): the older ones that hold a Mac dmg
+# go, with their tags. The Windows releases are not touched.
+[ -n "$PRE" ] || gh api "repos/$REPO/releases?per_page=50" \
+    -q ".[] | select(.tag_name != \"$TAG\") | select([.assets[].name | endswith(\"-macos.dmg\")] | any) | .tag_name" |
+    while read -r old; do
+        gh release delete "$old" -R "$REPO" --cleanup-tag -y
+    done
+gh release view "$TAG" -R "$REPO" --json url,assets -q '.url, .assets[].name'
