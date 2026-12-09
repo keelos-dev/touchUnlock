@@ -4,20 +4,23 @@
 
 #include <mutex>
 #include <optional>
+#include <string>
 
 #include "common.h"
 
 namespace tu {
 
 enum FieldId : DWORD {
-    kFieldLabel = 0,
+    kFieldLogo = 0,  // icon in "Sign-in options"
+    kFieldLabel,
     kFieldStatus,
     kFieldCount,
 };
 
-// The single "Touch ID" tile. Holds the credential pushed by the service
-// until LogonUI asks for it via GetSerialization.
-class Credential final : public ICredentialProviderCredential {
+// The single "Touch ID" sign-in option. Holds the credential pushed by the service
+// until LogonUI asks for it via GetSerialization. As a V2 credential it belongs to
+// the stored user's tile instead of showing up as a user of its own.
+class Credential final : public ICredentialProviderCredential2 {
 public:
     explicit Credential(CREDENTIAL_PROVIDER_USAGE_SCENARIO scenario);
     Credential(const Credential&) = delete;
@@ -26,6 +29,10 @@ public:
     // Thread-safe; called from the pipe thread.
     void SetPending(PendingLogon&& logon);
     bool HasPending() const;
+
+    // The hint under the option on the lock screen; thread-safe.
+    void ShowStatus(const std::wstring& code);  // a kStatus* code from the service
+    void ShowUnlocking();
 
     // IUnknown
     IFACEMETHODIMP_(ULONG) AddRef() override;
@@ -58,14 +65,20 @@ public:
                                 PWSTR* ppszOptionalStatusText,
                                 CREDENTIAL_PROVIDER_STATUS_ICON* pcpsiOptionalStatusIcon) override;
 
+    // ICredentialProviderCredential2
+    IFACEMETHODIMP GetUserSid(PWSTR* sid) override;
+
 private:
     ~Credential();
     std::optional<PendingLogon> TakePending();
+    void SetStatusText(const std::wstring& text);
 
     LONG refs_ = 1;
     const CREDENTIAL_PROVIDER_USAGE_SCENARIO scenario_;
     mutable std::mutex mutex_;
     std::optional<PendingLogon> pending_;
+    std::wstring statusText_;
+    ICredentialProviderCredentialEvents* events_ = nullptr;  // between Advise and UnAdvise
 };
 
 }  // namespace tu

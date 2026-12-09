@@ -1,5 +1,6 @@
 #include "provider.h"
 
+#include <shlguid.h>
 #include <shlwapi.h>
 
 #include <new>
@@ -14,11 +15,14 @@ struct FieldDescriptor {
     FieldId id;
     CREDENTIAL_PROVIDER_FIELD_TYPE type;
     const wchar_t* label;
+    const GUID* guid;  // CPFG_* role, or nullptr
 };
 
-constexpr FieldDescriptor kFields[kFieldCount] = {
-    {kFieldLabel, CPFT_LARGE_TEXT, L"Touch ID"},
-    {kFieldStatus, CPFT_SMALL_TEXT, L"Status"},
+// The logo and label roles (ShlGuid.h, defined in guids.cpp) make this an entry in "Sign-in options".
+const FieldDescriptor kFields[kFieldCount] = {
+    {kFieldLogo, CPFT_TILE_IMAGE, L"Touch ID", &CPFG_CREDENTIAL_PROVIDER_LOGO},
+    {kFieldLabel, CPFT_LARGE_TEXT, L"Touch ID (Mac)", &CPFG_CREDENTIAL_PROVIDER_LABEL},
+    {kFieldStatus, CPFT_SMALL_TEXT, L"Status", nullptr},
 };
 
 }  // namespace
@@ -36,6 +40,8 @@ HRESULT Provider::Create(REFIID riid, void** ppv) {
 Provider::Provider() { DllAddRef(); }
 
 Provider::~Provider() {
+    log::Write(L"credprov: provider released");
+    input_.Stop();
     pipe_.Stop();  // no more callbacks after this
     UnAdvise();
     if (credential_ != nullptr) {
@@ -63,6 +69,11 @@ IFACEMETHODIMP Provider::QueryInterface(REFIID riid, void** ppv) {
         AddRef();
         return S_OK;
     }
+    if (riid == __uuidof(ICredentialProviderSetUserArray)) {
+        *ppv = static_cast<ICredentialProviderSetUserArray*>(this);
+        AddRef();
+        return S_OK;
+    }
     *ppv = nullptr;
     return E_NOINTERFACE;
 }
@@ -83,7 +94,11 @@ IFACEMETHODIMP Provider::SetUsageScenario(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpu
             return E_OUTOFMEMORY;
         }
     }
-    const bool started = pipe_.Start([this](PendingLogon&& logon) { OnLogonReceived(std::move(logon)); });
+    const bool started = pipe_.Start([this](PendingLogon&& logon) { OnLogonReceived(std::move(logon)); },
+                                     [this](const std::wstring& code) { credential_->ShowStatus(code); });
+    if (!input_.Start()) {
+        log::Write(L"credprov: input watcher not started; the Mac will not be woken");
+    }
     return started ? S_OK : E_FAIL;
 }
 
@@ -131,6 +146,9 @@ IFACEMETHODIMP Provider::GetFieldDescriptorAt(DWORD dwIndex,
     ZeroMemory(fd, sizeof(*fd));
     fd->dwFieldID = kFields[dwIndex].id;
     fd->cpft = kFields[dwIndex].type;
+    if (kFields[dwIndex].guid != nullptr) {
+        fd->guidFieldType = *kFields[dwIndex].guid;
+    }
     const HRESULT hr = SHStrDupW(kFields[dwIndex].label, &fd->pszLabel);
     if (FAILED(hr)) {
         CoTaskMemFree(fd);
@@ -160,8 +178,13 @@ IFACEMETHODIMP Provider::GetCredentialAt(DWORD dwIndex, ICredentialProviderCrede
                                        reinterpret_cast<void**>(ppcpc));
 }
 
+IFACEMETHODIMP Provider::SetUserArray(ICredentialProviderUserArray*) {
+    return S_OK;  // the credential names its user itself (GetUserSid)
+}
+
 void Provider::OnLogonReceived(PendingLogon&& logon) {
     log::Write(L"credprov: credential received for " + logon.domain + L"\\" + logon.user);
+    credential_->ShowUnlocking();
     credential_->SetPending(std::move(logon));
 
     ICredentialProviderEvents* events = nullptr;

@@ -15,6 +15,7 @@
 #include "pipe_server.h"
 #include "protocol.h"
 #include "version.h"
+#include "wake.h"
 
 namespace {
 
@@ -30,12 +31,19 @@ bool RunServers() {
     if (!pipes.Start()) {
         return false;
     }
+    tu::WakeNotifier wake(pipes);
+    if (!wake.Start()) {
+        tu::log::Write(L"wake: not available; unlocking from the Mac still works");
+    }
     tu::NetServer net(pipes);
+    net.SetOnMacAsking([&wake] { wake.NoteMacAsking(); });
     if (!net.Start(kTcpPort)) {
+        wake.Stop();
         return false;
     }
     WaitForSingleObject(g_stopEvent, INFINITE);
-    net.Stop();
+    net.Stop();  // first: it notifies `wake`
+    wake.Stop();
     pipes.Stop();
     return true;
 }

@@ -2,6 +2,7 @@
 #include <winsock2.h>
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <thread>
 
@@ -31,6 +32,9 @@ public:
     bool Start(uint16_t port);
     void Stop();
 
+    // Called when a Mac has been sent a nonce, i.e. Touch ID is up on it (set before Start).
+    void SetOnMacAsking(std::function<void()> callback) { onMacAsking_ = std::move(callback); }
+
 private:
     void AcceptLoop();
     void DiscoveryLoop();
@@ -40,6 +44,7 @@ private:
     std::string Unlock(const std::wstring& peer);
 
     PipeServer& pipes_;
+    std::function<void()> onMacAsking_;
     SOCKET listener_ = INVALID_SOCKET;
     SOCKET discovery_ = INVALID_SOCKET;
     std::thread thread_;

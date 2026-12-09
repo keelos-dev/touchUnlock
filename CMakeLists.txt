@@ -5,9 +5,15 @@ if(NOT WIN32)
     message(FATAL_ERROR "The Windows side builds on Windows only. The Mac app is in mac/ (see README.md).")
 endif()
 
-# Published builds pass -DTU_VERSION=<major.minor>-<commit>-<UTC time> (tools/package-windows.ps1).
-set(TU_VERSION "0.3-dev" CACHE STRING "touchUnlock version string")
-configure_file(windows/common/version.h.in ${CMAKE_BINARY_DIR}/generated/version.h @ONLY)
+# The version is worked out at every build from git (windows/common/version.cmake).
+# Published builds fix it with -DTU_VERSION=<major.minor>-<commit>-<UTC time> (tools/package-windows.ps1).
+set(TU_VERSION "" CACHE STRING "Fixed version string; empty: from git at build time")
+set(TU_VERSION_H ${CMAKE_BINARY_DIR}/generated/version.h)
+add_custom_target(tu_version ALL
+    COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_SOURCE_DIR} -DOUTPUT=${TU_VERSION_H}
+            "-DFIXED_VERSION=${TU_VERSION}" -P ${CMAKE_SOURCE_DIR}/windows/common/version.cmake
+    BYPRODUCTS ${TU_VERSION_H}
+    VERBATIM)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -31,14 +37,17 @@ add_library(tu_core STATIC
 target_include_directories(tu_core PUBLIC windows/service)
 target_compile_definitions(tu_core PUBLIC WIN32_LEAN_AND_MEAN)
 target_link_libraries(tu_core PUBLIC bcrypt crypt32 advapi32 shell32 ole32 wtsapi32)
+add_dependencies(tu_core tu_version)  # everything that includes version.h links tu_core
 
 add_executable(TouchUnlockService
     windows/service/main.cpp
     windows/service/commands.cpp
     windows/service/net_server.cpp
     windows/service/pipe_server.cpp
+    windows/service/wake.cpp
 )
-target_link_libraries(TouchUnlockService PRIVATE tu_core ws2_32)
+target_link_libraries(TouchUnlockService PRIVATE tu_core ws2_32 iphlpapi)
+add_dependencies(TouchUnlockService tu_version)
 
 add_library(TouchUnlockCredProv SHARED
     windows/credprov/dll.cpp
@@ -46,6 +55,9 @@ add_library(TouchUnlockCredProv SHARED
     windows/credprov/credential.cpp
     windows/credprov/kerb_logon.cpp
     windows/credprov/pipe_client.cpp
+    windows/credprov/input_watch.cpp
+    windows/credprov/tile_image.cpp
+    windows/credprov/guids.cpp
     windows/credprov/credprov.def
     windows/service/log.cpp
 )
@@ -68,6 +80,7 @@ set_source_files_properties(${TU_PAYLOAD_RC} PROPERTIES
 add_executable(TouchUnlock WIN32
     windows/app/main.cpp
     windows/app/dialog.cpp
+    windows/app/style.cpp
     windows/app/installer.cpp
     windows/app/updater.cpp
     windows/app/http.cpp
@@ -75,7 +88,7 @@ add_executable(TouchUnlock WIN32
     windows/app/app.manifest
     ${TU_PAYLOAD_RC}
 )
-add_dependencies(TouchUnlock TouchUnlockService TouchUnlockCredProv)
+add_dependencies(TouchUnlock TouchUnlockService TouchUnlockCredProv tu_version)
 target_link_libraries(TouchUnlock PRIVATE tu_core winhttp windowsapp comctl32 shell32 ole32 advapi32)
 # app.manifest sets requireAdministrator; the linker's own UAC snippet would clash with it.
 target_link_options(TouchUnlock PRIVATE /MANIFESTUAC:NO)

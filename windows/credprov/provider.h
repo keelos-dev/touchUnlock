@@ -6,6 +6,7 @@
 
 #include "common.h"
 #include "credential.h"
+#include "input_watch.h"
 #include "pipe_client.h"
 
 namespace tu {
@@ -13,7 +14,7 @@ namespace tu {
 // Credential provider for the lock screen (CPUS_LOGON on Windows 10, CPUS_UNLOCK_WORKSTATION before). When the
 // service pushes a credential, it raises CredentialsChanged and reports
 // auto-logon so LogonUI serializes our tile immediately.
-class Provider final : public ICredentialProvider {
+class Provider final : public ICredentialProvider, public ICredentialProviderSetUserArray {
 public:
     static HRESULT Create(REFIID riid, void** ppv);
 
@@ -37,6 +38,9 @@ public:
                                       BOOL* pbAutoLogonWithDefault) override;
     IFACEMETHODIMP GetCredentialAt(DWORD dwIndex, ICredentialProviderCredential** ppcpc) override;
 
+    // ICredentialProviderSetUserArray (LogonUI asks V2 credentials for their user)
+    IFACEMETHODIMP SetUserArray(ICredentialProviderUserArray* users) override;
+
 private:
     Provider();
     ~Provider();
@@ -45,6 +49,7 @@ private:
     LONG refs_ = 1;
     Credential* credential_ = nullptr;
     PipeClient pipe_;
+    InputWatcher input_;
 
     std::mutex eventsMutex_;
     ICredentialProviderEvents* events_ = nullptr;

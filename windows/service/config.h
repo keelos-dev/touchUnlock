@@ -36,6 +36,10 @@ bool ClearPublicKey();
 bool SaveMacName(const std::wstring& name);
 std::optional<std::wstring> LoadMacName();
 
+// When the paired Mac last unlocked this PC (local time "YYYY-MM-DD HH:MM"), for the window.
+void SaveLastUnlock();
+std::optional<std::wstring> LoadLastUnlock();
+
 // The stored user name, without touching the password.
 std::optional<std::wstring> LoadUser();
 

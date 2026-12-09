@@ -2,37 +2,36 @@
 #include <windows.h>
 #include "resource.h"
 
-IDD_MAIN DIALOGEX 0, 0, 320, 280
+// The Mac app's icon (tools/mkico.py makes it from mac/Resources/AppIcon.icns).
+IDI_APP ICON "app.ico"
+
+// Laid out like the Mac window: who is paired on top, one coloured status line,
+// the password, then version and update at the bottom. The blue button only shows
+// when there is something to install or upgrade (dialog.cpp moves the rest up).
+IDD_MAIN DIALOGEX 0, 0, 392, 172
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
-CAPTION "touchUnlock — 用 Mac 的 Touch ID 解锁这台电脑"
+CAPTION "touchUnlock"
 FONT 9, "Microsoft YaHei UI", 400, 0, 0x1
 BEGIN
-    GROUPBOX        "状态", -1, 7, 7, 306, 80
-    LTEXT           "服务", -1, 15, 21, 60, 10
-    LTEXT           "", IDC_SERVICE, 78, 21, 160, 10
-    LTEXT           "已配对的 Mac", -1, 15, 37, 60, 10
-    LTEXT           "", IDC_MAC, 78, 37, 160, 22
-    PUSHBUTTON      "删除配对", IDC_UNPAIR, 245, 35, 60, 14
-    LTEXT           "Windows 账户", -1, 15, 66, 60, 10
-    LTEXT           "", IDC_ACCOUNT, 78, 66, 225, 10
+    CONTROL         "", IDC_APP_ICON, "Static", SS_ICON | SS_CENTERIMAGE, 10, 10, 28, 28
+    LTEXT           "", IDC_MAC, 46, 11, 272, 14, SS_ENDELLIPSIS | SS_NOPREFIX
+    LTEXT           "", IDC_MAC_DETAIL, 46, 27, 272, 10, SS_ENDELLIPSIS | SS_NOPREFIX
+    PUSHBUTTON      "删除配对", IDC_UNPAIR, 326, 15, 56, 14
 
-    GROUPBOX        "Windows 密码（Touch ID 解锁时由本机代为填入，只存在本机）", -1, 7, 93, 306, 66
-    LTEXT           "用户名", -1, 15, 109, 40, 10
-    EDITTEXT        IDC_USER, 60, 107, 120, 13, ES_AUTOHSCROLL
-    LTEXT           "密码", -1, 15, 127, 40, 10
-    EDITTEXT        IDC_PASSWORD, 60, 125, 120, 13, ES_PASSWORD | ES_AUTOHSCROLL
-    PUSHBUTTON      "验证并保存", IDC_SAVE, 245, 124, 60, 14
-    LTEXT           "", IDC_CRED_STATUS, 15, 144, 290, 10
+    CONTROL         "", IDC_PRIMARY, "Button", BS_OWNERDRAW | WS_TABSTOP, 10, 46, 372, 20
+    LTEXT           "", IDC_STATUS, 10, 73, 372, 18, SS_NOPREFIX
 
-    GROUPBOX        "安装与升级", -1, 7, 165, 306, 88
-    LTEXT           "", IDC_VERSION, 15, 179, 220, 20
-    PUSHBUTTON      "安装", IDC_INSTALL, 245, 177, 60, 14
-    PUSHBUTTON      "卸载", IDC_UNINSTALL, 245, 195, 60, 14
-    CONTROL         "包括测试版", IDC_PRE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 15, 217, 80, 10
-    PUSHBUTTON      "检查更新", IDC_CHECK, 175, 215, 60, 14
-    PUSHBUTTON      "升级", IDC_UPGRADE, 245, 215, 60, 14
-    LTEXT           "", IDC_UPDATE_STATUS, 15, 234, 290, 14
+    CONTROL         "", -1, "Static", SS_ETCHEDHORZ, 10, 96, 372, 1
+    LTEXT           "用户", -1, 10, 107, 20, 10
+    EDITTEXT        IDC_USER, 32, 105, 92, 13, ES_AUTOHSCROLL
+    LTEXT           "密码", -1, 134, 107, 20, 10
+    EDITTEXT        IDC_PASSWORD, 156, 105, 160, 13, ES_PASSWORD | ES_AUTOHSCROLL
+    PUSHBUTTON      "验证并保存", IDC_SAVE, 326, 104, 56, 14
+    LTEXT           "", IDC_CRED_STATUS, 10, 123, 372, 10, SS_NOPREFIX
 
-    PUSHBUTTON      "打开日志", IDC_LOG, 7, 260, 60, 14
-    PUSHBUTTON      "关闭", IDCANCEL, 253, 260, 60, 14
+    CONTROL         "", -1, "Static", SS_ETCHEDHORZ, 10, 139, 372, 1
+    LTEXT           "", IDC_VERSION, 10, 152, 220, 10, SS_ENDELLIPSIS | SS_NOPREFIX
+    PUSHBUTTON      "日志", IDC_LOG, 238, 149, 40, 14
+    PUSHBUTTON      "卸载…", IDC_UNINSTALL, 282, 149, 40, 14
+    PUSHBUTTON      "检查更新…", IDC_CHECK, 326, 149, 56, 14
 END

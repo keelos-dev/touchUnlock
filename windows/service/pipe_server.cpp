@@ -146,28 +146,37 @@ bool PipeServer::HasClients() {
     return !clients_.empty();
 }
 
-int PipeServer::Broadcast(const config::Credential& cred) {
-    std::wstring message = cred.user + L'\0' + cred.domain + L'\0' + cred.password + L'\0';
+int PipeServer::SendToAll(const std::wstring& message) {
     const DWORD size = static_cast<DWORD>(message.size() * sizeof(wchar_t));
-
-    int delivered = 0;
-    if (size <= kPipeMaxMessageBytes) {
-        std::lock_guard lock(mutex_);
-        std::vector<HANDLE> alive;
-        for (HANDLE h : clients_) {
-            if (WriteMessage(h, message.data(), size)) {
-                ++delivered;
-                alive.push_back(h);
-            } else {
-                CloseHandle(h);
-            }
-        }
-        clients_ = std::move(alive);
-    } else {
-        log::Write(L"pipe: credential too large");
+    if (size > kPipeMaxMessageBytes) {
+        log::Write(L"pipe: message too large");
+        return 0;
     }
+    int delivered = 0;
+    std::lock_guard lock(mutex_);
+    std::vector<HANDLE> alive;
+    for (HANDLE h : clients_) {
+        if (WriteMessage(h, message.data(), size)) {
+            ++delivered;
+            alive.push_back(h);
+        } else {
+            CloseHandle(h);
+        }
+    }
+    clients_ = std::move(alive);
+    return delivered;
+}
+
+int PipeServer::Broadcast(const config::Credential& cred) {
+    std::wstring message = std::wstring(1, kPipeCredential) + cred.user + L'\0' + cred.domain + L'\0' +
+                           cred.password + L'\0';
+    const int delivered = SendToAll(message);
     config::Wipe(message);
     return delivered;
+}
+
+void PipeServer::SendStatus(const wchar_t* code) {
+    SendToAll(std::wstring(1, kPipeStatus) + code + L'\0');
 }
 
 }  // namespace tu

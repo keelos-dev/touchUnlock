@@ -46,7 +46,7 @@ bool IsServerTrusted(HANDLE pipe) {
 
 PipeClient::~PipeClient() { Stop(); }
 
-bool PipeClient::Start(Callback callback) {
+bool PipeClient::Start(Callback callback, StatusCallback onStatus) {
     if (thread_.joinable()) {
         return true;
     }
@@ -55,6 +55,7 @@ bool PipeClient::Start(Callback callback) {
         return false;
     }
     callback_ = std::move(callback);
+    onStatus_ = std::move(onStatus);
     thread_ = std::thread(&PipeClient::Run, this);
     return true;
 }
@@ -128,11 +129,18 @@ bool PipeClient::ReadMessages(HANDLE pipe) {
         if (!ok || !GetOverlappedResult(pipe, &ov, &bytes, FALSE)) {
             break;  // pipe broken (service restarted) or message too large
         }
-        auto logon = ParseMessage(reinterpret_cast<const wchar_t*>(buffer.data()),
-                                  bytes / sizeof(wchar_t));
-        SecureZeroMemory(buffer.data(), buffer.size());
-        if (logon) {
-            callback_(std::move(*logon));
+        // First character: the kind of message (protocol.h), then its fields.
+        const auto* chars = reinterpret_cast<const wchar_t*>(buffer.data());
+        const size_t count = bytes / sizeof(wchar_t);
+        if (count >= 2 && chars[0] == kPipeCredential) {
+            auto logon = ParseMessage(chars + 1, count - 1);
+            SecureZeroMemory(buffer.data(), buffer.size());
+            if (logon) {
+                callback_(std::move(*logon));
+            }
+        } else if (count >= 2 && chars[0] == kPipeStatus) {
+            const std::wstring code(chars + 1, wcsnlen(chars + 1, count - 1));
+            onStatus_(code);
         }
     }
     SecureZeroMemory(buffer.data(), buffer.size());

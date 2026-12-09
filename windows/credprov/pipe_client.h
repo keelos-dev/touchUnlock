@@ -2,6 +2,7 @@
 #include <windows.h>
 
 #include <functional>
+#include <string>
 #include <thread>
 
 #include "common.h"
@@ -13,13 +14,14 @@ namespace tu {
 class PipeClient {
 public:
     using Callback = std::function<void(PendingLogon&&)>;
+    using StatusCallback = std::function<void(const std::wstring& code)>;  // a kStatus* code
 
     PipeClient() = default;
     PipeClient(const PipeClient&) = delete;
     PipeClient& operator=(const PipeClient&) = delete;
     ~PipeClient();
 
-    bool Start(Callback callback);
+    bool Start(Callback callback, StatusCallback onStatus);
     void Stop();
 
 private:
@@ -28,6 +30,7 @@ private:
     bool ReadMessages(HANDLE pipe);
 
     Callback callback_;
+    StatusCallback onStatus_;
     HANDLE stopEvent_ = nullptr;
     std::thread thread_;
 };

@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -29,7 +30,11 @@ public:
     // Sends the credential to every connected provider; returns how many got it.
     int Broadcast(const config::Credential& cred);
 
+    // Tells the providers what is going on, for the lock screen (a kStatus* code).
+    void SendStatus(const wchar_t* code);
+
 private:
+    int SendToAll(const std::wstring& message);
     void AcceptLoop();
     HANDLE CreatePipeInstance();
     bool WaitForConnection(HANDLE pipe);

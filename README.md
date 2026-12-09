@@ -56,7 +56,7 @@ cmake --build build
 产物在 `build\bin\`：`TouchUnlock.exe`（内嵌另外两个）、`TouchUnlockService.exe`、`TouchUnlockCredProv.dll`。静态 CRT，不需要 VC 运行库。
 只支持 Ninja 这类单配置生成器（TouchUnlock.exe 按固定路径嵌入另外两个文件）。本机同时装有 VS 18 Community 和 Insiders 时，VS 生成器也会挑错 MSBuild。
 
-自己编译的版本号是 `0.3-dev`，「检查更新」会把任何正式版本都当作更新。
+自己编译的版本号由 git 生成（`windows/common/version.cmake`）：`0.4-<提交>-<提交时间>`，有未提交的改动时是 `0.4-<提交>.dirty-<编译时间>`，所以每次编译都能区分，窗口里会提示「安装本版本」。「检查更新」先比主次版本号，再比时间：0.4 的开发版只会升级到更新的 0.4 及以上的正式版，不会「升级」到 0.3。
 
 ### 发布
 
@@ -97,7 +97,7 @@ touchUnlock.app，源码在 [mac/](mac/)。需要带 Touch ID 的 Mac（Apple Si
 关掉窗口后程序留在菜单栏（开锁图标），菜单里也能解锁。还可以：
 
 - 在任何地方按 **⌃⌥U** 解锁（窗口里可以关掉）。
-- **自动弹出 Touch ID**：在锁着屏的 Windows 上按一下键盘，Mac 就自己弹出 Touch ID（Mac 要开着、没锁屏、touchUnlock 在运行；窗口里可以关掉）。需要 Windows 端支持，见 [docs/protocol.md](docs/protocol.md) 的「唤醒」一节，Windows 端待实现。
+- **自动弹出 Touch ID**：在锁着屏的 Windows 上按一下键盘，Mac 就自己弹出 Touch ID（Mac 要开着、没锁屏、touchUnlock 在运行；窗口里可以关掉）。Windows 端要 0.4 以上，见 [docs/protocol.md](docs/protocol.md) 的「唤醒」一节。
 - 勾上「登录时打开」。
 
 换一台 Mac、或者重新生成了密钥：先在 Windows 管理员终端运行 `TouchUnlockService.exe unpair`，再重新配对。

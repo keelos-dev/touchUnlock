@@ -11,6 +11,7 @@ constexpr wchar_t kRegKey[] = L"SOFTWARE\\touchUnlock";
 constexpr wchar_t kValuePublicKey[] = L"PublicKey";
 constexpr wchar_t kValueUser[] = L"User";
 constexpr wchar_t kValueMacName[] = L"MacName";
+constexpr wchar_t kValueLastUnlock[] = L"LastUnlock";
 // "L$" prefix: local-only LSA secret, readable by Administrators/SYSTEM only.
 constexpr wchar_t kLsaSecretName[] = L"L$touchUnlock_Password";
 constexpr size_t kP256X963Size = 65;
@@ -146,6 +147,7 @@ std::optional<std::vector<BYTE>> LoadPublicKey() {
 
 bool ClearPublicKey() {
     RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, kRegKey, kValueMacName);  // display only
+    RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, kRegKey, kValueLastUnlock);
     const LSTATUS rc = RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, kRegKey, kValuePublicKey);
     return rc == ERROR_SUCCESS || rc == ERROR_FILE_NOT_FOUND;
 }
@@ -157,6 +159,22 @@ bool SaveMacName(const std::wstring& name) {
 
 std::optional<std::wstring> LoadMacName() {
     auto data = GetRegValue(kValueMacName, RRF_RT_REG_SZ);
+    if (!data) {
+        return std::nullopt;
+    }
+    return std::wstring(reinterpret_cast<const wchar_t*>(data->data()));
+}
+
+void SaveLastUnlock() {
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    wchar_t text[32];
+    swprintf_s(text, L"%04u-%02u-%02u %02u:%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute);
+    SetRegValue(kValueLastUnlock, REG_SZ, text, static_cast<DWORD>((wcslen(text) + 1) * sizeof(wchar_t)));
+}
+
+std::optional<std::wstring> LoadLastUnlock() {
+    auto data = GetRegValue(kValueLastUnlock, RRF_RT_REG_SZ);
     if (!data) {
         return std::nullopt;
     }

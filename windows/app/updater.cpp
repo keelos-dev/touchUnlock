@@ -3,6 +3,8 @@
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Foundation.Collections.h>
 
+#include <cwchar>
+#include <utility>
 #include <vector>
 
 #include "crypto.h"
@@ -44,6 +46,27 @@ std::wstring Stamp(const std::wstring& version) {
         return L"";
     }
     return stamp;
+}
+
+// "0.4" of "0.4-<commit>-<time>" or "0.4-dev" as (0, 4); (0, 0) when unreadable.
+std::pair<int, int> MajorMinor(const std::wstring& version) {
+    int major = 0;
+    int minor = 0;
+    if (swscanf_s(version.c_str(), L"%d.%d", &major, &minor) != 2) {
+        return {0, 0};
+    }
+    return {major, minor};
+}
+
+// Newer = a higher major.minor, or the same one built later. A dev build ("0.4-dev",
+// no time) is older than any release of its own major.minor and newer than older ones.
+bool IsNewer(const std::wstring& candidate, const std::wstring& running) {
+    const auto candidateVersion = MajorMinor(candidate);
+    const auto runningVersion = MajorMinor(running);
+    if (candidateVersion != runningVersion) {
+        return candidateVersion > runningVersion;
+    }
+    return Stamp(candidate) > Stamp(running);
 }
 
 std::wstring UpdateDir() { return installer::InstallDir() + L"\\update"; }
@@ -125,7 +148,7 @@ std::optional<Release> NewestIn(const std::string& json, bool includePre) {
         }
         auto asset = WindowsAsset(release);
         if (asset && !Stamp(asset->version).empty() &&
-            (!newest || Stamp(asset->version) > Stamp(newest->version))) {
+            (!newest || IsNewer(asset->version, newest->version))) {
             newest = std::move(asset);
         }
     }
@@ -147,7 +170,7 @@ bool FindNewer(bool includePre, std::optional<Release>* found, std::wstring* err
         *error = L"看不懂 GitHub 的回复：" + std::wstring(e.message());
         return false;
     }
-    if (newest && Stamp(newest->version) > Stamp(kVersion)) {
+    if (newest && IsNewer(newest->version, kVersion)) {
         *found = std::move(newest);
     }
     return true;

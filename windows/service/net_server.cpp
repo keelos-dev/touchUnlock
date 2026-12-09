@@ -8,6 +8,7 @@
 #include "crypto.h"
 #include "log.h"
 #include "pairing.h"
+#include "protocol.h"
 
 namespace tu {
 namespace {
@@ -16,6 +17,7 @@ constexpr char kSignPrefix[] = "touchUnlock-v1:";
 constexpr size_t kNonceSize = 32;
 constexpr size_t kMaxLineBytes = 512;
 constexpr DWORD kRecvTimeoutMs = 30000;  // covers the Touch ID prompt on the Mac
+constexpr long kLockPollMs = 300;        // how soon a password unlock calls the Mac off
 constexpr DWORD kSendTimeoutMs = 5000;
 constexpr DWORD kBadSignatureDelayMs = 2000;
 constexpr DWORD kPairLineTimeoutMs = 5000;  // the Mac sends PAIR right after the greeting
@@ -65,6 +67,28 @@ std::optional<std::string> RecvLine(SOCKET s) {
         line.push_back(c);
     }
     return std::nullopt;
+}
+
+enum class SignatureWait { Readable, GaveUp, TimedOut };
+
+// Waits for the Mac's UNLOCK line while the console stays locked. If somebody unlocks
+// with the password meanwhile, the wait gives up at once so the Mac can close Touch ID
+// (docs/protocol.md, "等待签名期间 Windows 放弃").
+SignatureWait WaitForSignature(SOCKET s) {
+    const ULONGLONG deadline = GetTickCount64() + kRecvTimeoutMs;
+    while (GetTickCount64() < deadline) {
+        fd_set readable;
+        FD_ZERO(&readable);
+        FD_SET(s, &readable);
+        timeval interval{0, kLockPollMs * 1000};
+        if (select(0, &readable, nullptr, nullptr, &interval) != 0) {
+            return SignatureWait::Readable;  // a line, a hang-up or an error: recv tells which
+        }
+        if (!pairing::ConsoleLocked()) {
+            return SignatureWait::GaveUp;
+        }
+    }
+    return SignatureWait::TimedOut;
 }
 
 std::wstring PeerName(const sockaddr_storage& addr) {
@@ -228,11 +252,22 @@ void NetServer::HandleClient(SOCKET client, const std::wstring& peer) {
     if (nonce.size() != kNonceSize || !SendLine(client, "TU1 NONCE " + crypto::Base64Encode(nonce))) {
         return;
     }
+    pipes_.SendStatus(kStatusMacAsking);
+    if (onMacAsking_) {
+        onMacAsking_();
+    }
 
-    const auto line = RecvLine(client);
+    const SignatureWait wait = WaitForSignature(client);
+    if (wait == SignatureWait::GaveUp) {
+        log::Write(L"net: " + peer + L" called off, the session was unlocked meanwhile (password?)");
+        SendLine(client, "ERR not-locked");  // the Mac closes its Touch ID dialog
+        return;
+    }
+    const auto line = wait == SignatureWait::Readable ? RecvLine(client) : std::nullopt;
     constexpr char kUnlockPrefix[] = "UNLOCK ";
     if (!line || line->rfind(kUnlockPrefix, 0) != 0) {
-        log::Write(L"net: " + peer + L" sent no/invalid UNLOCK line");
+        log::Write(L"net: " + peer + L" sent no/invalid UNLOCK line (Touch ID cancelled or timed out?)");
+        pipes_.SendStatus(kStatusMacCancelled);
         SendLine(client, "ERR bad-request");
         return;
     }
@@ -242,6 +277,7 @@ void NetServer::HandleClient(SOCKET client, const std::wstring& peer) {
     message.insert(message.end(), nonce.begin(), nonce.end());
     if (!signature || !crypto::VerifySignature(*publicKey, message, *signature)) {
         log::Write(L"net: " + peer + L" bad signature");
+        pipes_.SendStatus(kStatusBadSignature);
         Sleep(kBadSignatureDelayMs);
         SendLine(client, "ERR bad-signature");
         return;
@@ -320,6 +356,7 @@ std::string NetServer::Unlock(const std::wstring& peer) {
         log::Write(L"net: " + peer + L" verified, but no provider connected");
         return "ERR not-locked";
     }
+    config::SaveLastUnlock();
     log::Write(L"net: " + peer + L" verified, unlock sent to " + std::to_wstring(delivered) +
                L" provider(s)");
     return "OK";

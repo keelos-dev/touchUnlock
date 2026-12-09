@@ -21,7 +21,7 @@ Mac                                         Windows
 Mac 在等 Touch ID 的时候连接一直开着。这期间服务端只要**先说话或者断开**，Mac 就认为这次解锁被放弃了：关掉 Touch ID 对话框，不再发 `UNLOCK`。
 
 - Mac 这一半已实现（0.4 起）：收到 `ERR <code>` 按错误码处理，直接断开则提示「Windows 那边结束了这次解锁」。由唤醒广播触发的解锁遇到 `not-locked`、`bad-request` 时不提示。
-- Windows 这一半待实现：发出 nonce 后等 `UNLOCK` 行的这段时间里，如果控制台会话不再锁着（用户用密码登录了），**立即回 `ERR not-locked` 并断开**，不要等满 30 秒。做法例如把等待改成每 300 ms 超时一次的接收，间隙里查 `pairing::ConsoleLocked()`。
+- Windows 这一半已实现（0.4 起，`WaitForSignature` in `windows/service/net_server.cpp`）：发出 nonce 后等 `UNLOCK` 行的这段时间里，如果控制台会话不再锁着（用户用密码登录了），**立即回 `ERR not-locked` 并断开**，不要等满 30 秒。做法例如把等待改成每 300 ms 超时一次的接收，间隙里查 `pairing::ConsoleLocked()`。
 - 现有服务端 30 秒超时后回 `ERR bad-request` 再断开，Mac 现在也会在那一刻关掉对话框。
 
 ## 字段
@@ -73,7 +73,11 @@ Mac                                         Windows（未配对）
 ## 唤醒：锁屏界面有人按键时，Mac 自动弹出 Touch ID（2026-12-09）
 
 目的：用户在锁着屏的 Windows 上按一下键盘，旁边的 Mac 就弹出 Touch ID，不用先在 Mac 上点按钮或按快捷键。
-Mac 这一半已实现（0.4 起）；Windows 这一半待实现。
+两边都已实现（0.4 起）。Windows 的做法：锁屏组件每 200 ms 查 `GetLastInputInfo`，按下面的规则判断后，
+把只有 SYSTEM 能访问的命名事件 `Global\touchUnlockWake` 置位；服务等这个事件、检查条件、发广播
+（`windows/credprov/input_watch.cpp`、`windows/service/wake.cpp`）。组件→服务只需要「有输入」这一个信号，所以用事件而不改管道。
+实测发现锁屏界面上可能一直有零碎的输入（间隔不到 1 秒），「先空 3 秒」永远满足不了，所以 Windows 的规则是：
+每次锁屏后，过了头 1 秒（躲开 Win+L 松键）的**第一次**输入一定触发；之后的输入要先空 3 秒才再触发。
 
 ### 数据报
 
