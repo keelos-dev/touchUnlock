@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 project(touchUnlock LANGUAGES CXX)
 
 if(NOT WIN32)
-    message(FATAL_ERROR "The Windows side builds on Windows only. The Mac client is specified in docs/mac-client-spec.md.")
+    message(FATAL_ERROR "The Windows side builds on Windows only. The Mac app is in mac/ (see README.md).")
 endif()
 
 set(CMAKE_CXX_STANDARD 20)

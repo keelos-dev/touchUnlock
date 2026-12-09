@@ -1,0 +1,108 @@
+import Foundation
+import TouchUnlockCore
+
+let usage = """
+不带参数：打开 touchUnlock 的窗口。命令行用法：
+  touchunlock keygen [--force]          生成密钥，输出公钥
+  touchunlock pubkey                    输出已保存密钥的公钥
+  touchunlock set-host <host>[:port]    保存默认 Windows 地址（默认端口 \(HostPort.defaultPort)）
+  touchunlock unlock [host[:port]]      用 Touch ID 解锁 Windows
+  touchunlock update [--check] [--pre]  升级到最新版（--check 只检查；--pre 连测试版也算）
+  touchunlock version                   输出版本
+"""
+
+func printError(_ text: String) {
+    FileHandle.standardError.write(Data((text + "\n").utf8))
+}
+
+struct UsageError: Error {}
+
+func runCommand(_ arguments: [String]) throws {
+    let store = Store()
+    guard let command = arguments.first else {
+        throw UsageError()
+    }
+    let rest = Array(arguments.dropFirst())
+
+    switch command {
+    case "keygen":
+        guard rest.isEmpty || rest == ["--force"] else { throw UsageError() }
+        if store.hasKey && rest.isEmpty {
+            throw TUError("已经有密钥了。要换新密钥用 touchunlock keygen --force（之后需在 Windows 上重新 pair）")
+        }
+        let key = try EnclaveKey.generate()
+        try store.saveKey(key.blob)
+        let publicKey = key.publicKey.base64EncodedString()
+        print("公钥：\(publicKey)")
+        print("")
+        print("下一步：在 Windows 管理员终端运行")
+        print("  TouchUnlockService.exe pair \(publicKey)")
+
+    case "pubkey":
+        guard rest.isEmpty else { throw UsageError() }
+        print(try EnclaveKey.publicKey(blob: store.loadKey()).base64EncodedString())
+
+    case "set-host":
+        guard rest.count == 1 else { throw UsageError() }
+        let host = try HostPort(parsing: rest[0])
+        try store.saveHost(host)
+        print("默认地址已保存：\(host)")
+
+    case "unlock":
+        guard rest.count <= 1 else { throw UsageError() }
+        let target = try rest.first.map(HostPort.init(parsing:)) ?? store.loadHost()
+        let blob = try store.loadKey()
+        try Unlock.run(target: target) { message in
+            try EnclaveKey.sign(message, blob: blob, reason: "解锁 Windows (\(target.host))")
+        }
+        print("已解锁")
+
+    case "update":
+        guard Set(rest).isSubset(of: ["--check", "--pre"]) else { throw UsageError() }
+        guard let found = try Updater.check(pre: rest.contains("--pre")) else {
+            print("已经是最新版（\(BuildInfo.version)）")
+            return
+        }
+        print("有新版本：\(found.version)（现在是 \(BuildInfo.version)）")
+        for change in found.changes {
+            print("  · \(change)")
+        }
+        if found.more && !found.changes.isEmpty {
+            print("  · ……")
+        }
+        if rest.contains("--check") {
+            print("运行 touchunlock update 升级")
+            return
+        }
+        print("正在下载并检查……")
+        try Updater.install(found)
+        print("已升级到 \(found.version)")
+
+    case "version", "--version":
+        guard rest.isEmpty else { throw UsageError() }
+        print(BuildInfo.version)
+
+    case "help", "-h", "--help":
+        print(usage)
+
+    default:
+        throw UsageError()
+    }
+}
+
+/// Runs one command-line command and exits.
+func runCommandLine(_ arguments: [String]) -> Never {
+    do {
+        try runCommand(arguments)
+        exit(0)
+    } catch let error as TUError {
+        printError(error.message)
+        exit(1)
+    } catch is UsageError {
+        printError(usage)
+        exit(2)
+    } catch {
+        printError("出错：\(error.localizedDescription)")
+        exit(1)
+    }
+}

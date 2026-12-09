@@ -1,5 +1,8 @@
 # Mac 客户端需求（touchunlock）
 
+> 2026-12-09：已实现，并且超出了本文的范围：做成了带窗口和菜单栏图标的 touchUnlock.app（macOS 13 起），
+> 全局快捷键 ⌃⌥U 取代了第 5 节的「快捷指令」绑定；本文的命令行仍然可用，是同一个程序带参数运行。以 README 为准。
+
 目标：在 MacBook Air 上按一下 Touch ID，旁边已锁屏的 Windows PC 自动解锁。
 Windows 端（服务 + 锁屏组件）已在本仓库 `windows/` 实现；本文是 Mac 端要做的东西。
 通信协议见 [protocol.md](protocol.md)，**以 protocol.md 为准**。

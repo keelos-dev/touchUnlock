@@ -15,7 +15,7 @@ public enum EnclaveKey {
         var laError: NSError?
         guard LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &laError) else {
             let detail = laError.map(describe) ?? "未知原因"
-            throw TUError("这台 Mac 现在用不了 Touch ID：\(detail)。先在「系统设置 → Touch ID 与密码」里录入指纹")
+            throw TUError("这台 Mac 现在用不了 Touch ID：\(detail)。需要带 Touch ID 的 Mac，并且在「系统设置 → Touch ID 与密码」里录入了指纹")
         }
         var cfError: Unmanaged<CFError>?
         guard let access = SecAccessControlCreateWithFlags(

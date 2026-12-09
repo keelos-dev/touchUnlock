@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// `touchunlock update`, done as kRDPclient's Mac updater does it: the newest
+/// Check for Updates (the app's button and `touchunlock update`), done as kRDPclient's Mac updater does it: the newest
 /// `-macos.dmg` among the GitHub releases is found by its name, which carries its commit
 /// and packing time (tools/package-macos.sh). The download is checked three ways before it
 /// replaces anything: against the SHA-256 GitHub gives for the file, that its signature is
@@ -9,13 +9,12 @@ import Foundation
 public enum Updater {
     static let repository = "keelos-dev/touchUnlock"
     static let dmgSuffix = "-macos.dmg"
-    static let binaryInDmg = "touchunlock"
+    static let appInDmg = "touchUnlock.app"
     /// Beside the dmg in its release: `{"format": 1, "commits": [{hash, time, subject}]}`.
     static let changelogName = "changelog-macos.json"
     static let mostChanges = 40
     static let checkTimeout: TimeInterval = 20
     static let downloadTimeout: TimeInterval = 300
-    public static let installPath = "/usr/local/bin/touchunlock"
 
     struct GhRelease: Decodable {
         var draft: Bool?
@@ -126,10 +125,11 @@ public enum Updater {
 
     // MARK: Install
 
-    /// Downloads `found`, checks it, and puts it in the running program's place.
+    /// Downloads `found`, checks it, and puts the app in the running one's place. The
+    /// program runs on from the old one until it is started again.
     public static func install(_ found: Found) throws {
-        let target = try runningExecutable()
-        let ours = try signingTeam(of: target, hint: "这不是正式发布的版本（没有开发者签名），不能自己升级：从 GitHub 下载 dmg 重新安装")
+        let app = try runningApp()
+        let ours = try signingTeam(of: app, hint: "这不是正式发布的版本（没有开发者签名），不能自己升级：从 GitHub 下载 dmg 重新安装")
 
         let dmg = try fetch(found.url, timeout: downloadTimeout, what: "下载失败")
         let got = SHA256.hash(data: dmg).map { String(format: "%02x", $0) }.joined()
@@ -137,25 +137,25 @@ public enum Updater {
             throw TUError("下载的文件损坏（SHA-256 是 \(got)，GitHub 给的是 \(found.sha256)）")
         }
 
-        let work = FileManager.default.temporaryDirectory
-            .appendingPathComponent("touchunlock-update-\(getpid())", isDirectory: true)
-        try? FileManager.default.removeItem(at: work)
-        defer { try? FileManager.default.removeItem(at: work) }
-        let new = work.appendingPathComponent(binaryInDmg)
+        let files = FileManager.default
+        let work = files.temporaryDirectory.appendingPathComponent("touchunlock-update-\(getpid())", isDirectory: true)
+        try? files.removeItem(at: work)
+        defer { try? files.removeItem(at: work) }
+        let new = work.appendingPathComponent(appInDmg)
         do {
-            try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+            try files.createDirectory(at: work, withIntermediateDirectories: true)
             let dmgURL = work.appendingPathComponent("update.dmg")
             try dmg.write(to: dmgURL)
-            // Opened where nobody sees it, the program copied out, closed again whatever happened.
+            // Opened where nobody sees it, the app copied out, closed again whatever happened.
             let mount = work.appendingPathComponent("dmg", isDirectory: true)
             try run("/usr/bin/hdiutil", ["attach", "-nobrowse", "-readonly", "-noautoopen",
                                          "-mountpoint", mount.path, dmgURL.path])
             defer { _ = try? run("/usr/bin/hdiutil", ["detach", "-quiet", "-force", mount.path]) }
-            let inside = mount.appendingPathComponent(binaryInDmg)
-            guard FileManager.default.fileExists(atPath: inside.path) else {
-                throw TUError("dmg 里没有 \(binaryInDmg)")
+            let inside = mount.appendingPathComponent(appInDmg)
+            guard files.fileExists(atPath: inside.path) else {
+                throw TUError("dmg 里没有 \(appInDmg)")
             }
-            try FileManager.default.copyItem(at: inside, to: new)
+            try run("/usr/bin/ditto", [inside.path, new.path])
         } catch let error as TUError {
             throw error
         } catch {
@@ -167,50 +167,42 @@ public enum Updater {
         guard theirs == ours else {
             throw TUError("升级包的签名团队（\(theirs)）和当前程序（\(ours)）不一样，没有安装")
         }
-        try put(new, at: target, retry: "sudo touchunlock update")
+        try swap(new, for: app, aside: work.appendingPathComponent("old.app"))
     }
 
-    /// Copies the running program to `installPath`. Returns false when it already runs from there.
-    public static func installSelf() throws -> Bool {
-        let source = try runningExecutable()
-        let target = URL(fileURLWithPath: installPath)
-        if source.path == target.resolvingSymlinksInPath().path {
-            return false
+    /// The old bundle aside (a running program's files may be moved), the new one in its
+    /// place; the old one back if that fails.
+    static func swap(_ new: URL, for app: URL, aside: URL) throws {
+        do {
+            try run("/bin/mv", [app.path, aside.path])
+        } catch {
+            throw TUError("动不了 \(app.path)（没有写权限？）。把 dmg 里的新版本拖进「应用程序」也可以")
         }
-        try put(source, at: target, retry: "sudo \(source.path) install")
-        return true
+        do {
+            try run("/usr/bin/ditto", [new.path, app.path])
+        } catch {
+            try? FileManager.default.removeItem(at: app)
+            _ = try? run("/bin/mv", [aside.path, app.path])
+            throw TUError("写不了 \(app.path)：\((error as? TUError)?.message ?? error.localizedDescription)")
+        }
     }
 
-    static func runningExecutable() throws -> URL {
-        guard let url = Bundle.main.executableURL else {
+    /// The app bundle the program runs from (`…/touchUnlock.app`).
+    public static func runningApp() throws -> URL {
+        guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else {
             throw TUError("找不到当前程序的位置")
         }
-        return url.resolvingSymlinksInPath()
-    }
-
-    /// Writes beside `target`, then renames over it: the swap is atomic, and a program
-    /// that is running keeps running from the old file.
-    static func put(_ source: URL, at target: URL, retry: String) throws {
-        let files = FileManager.default
-        let directory = target.deletingLastPathComponent()
-        let temporary = directory.appendingPathComponent(".\(target.lastPathComponent).new.\(getpid())")
-        do {
-            try files.createDirectory(at: directory, withIntermediateDirectories: true)
-            try? files.removeItem(at: temporary)
-            try files.copyItem(at: source, to: temporary)
-            try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: temporary.path)
-            guard rename(temporary.path, target.path) == 0 else {
-                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-            }
-        } catch {
-            try? files.removeItem(at: temporary)
-            throw TUError("写不了 \(target.path)（\(error.localizedDescription)）。没有权限的话用：\(retry)")
+        let macOS = executable.deletingLastPathComponent()
+        let app = macOS.deletingLastPathComponent().deletingLastPathComponent()
+        guard app.pathExtension == "app", macOS.path.hasSuffix("Contents/MacOS") else {
+            throw TUError("这个程序不是从 touchUnlock.app 里运行的，不能自己升级")
         }
+        return app
     }
 
     /// The team that signed `path` (codesign's TeamIdentifier), its signature whole.
     static func signingTeam(of path: URL, hint: String) throws -> String {
-        guard (try? run("/usr/bin/codesign", ["--verify", "--strict", path.path])) != nil,
+        guard (try? run("/usr/bin/codesign", ["--verify", "--deep", "--strict", path.path])) != nil,
               let said = try? run("/usr/bin/codesign", ["-dv", "--verbose=2", path.path]),
               let line = said.split(separator: "\n").first(where: { $0.hasPrefix("TeamIdentifier=") }) else {
             throw TUError(hint)

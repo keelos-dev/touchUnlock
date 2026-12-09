@@ -1,7 +1,7 @@
 #!/bin/sh
-# Builds the Mac command-line tool and packs it as a dmg a Mac opens without a word:
-# a universal binary signed with the Developer ID (hardened runtime), the dmg signed,
-# notarized and stapled. Done as kRDPclient's tools/package-macos.sh.
+# Builds the Mac app and packs it as a dmg a Mac opens without a word: out/touchUnlock.app
+# (a universal binary, signed with the Developer ID, hardened runtime, notarized and
+# stapled) and a dmg of it. Done as kRDPclient's tools/package-macos.sh.
 #
 #   tools/package-macos.sh            build, sign, notarize: out/touchunlock-<ver>-<commit>-<time>-macos.dmg
 #   TU_NO_NOTARY=1 tools/...          signed only (for trying the packing itself)
@@ -38,56 +38,93 @@ trap - EXIT
 BUILT=$(swift build --package-path mac -c release --arch arm64 --arch x86_64 --show-bin-path)/touchunlock
 [ "$("$BUILT" version)" = "$FULL" ] || { echo "$BUILT is not $FULL" >&2; exit 1; }
 
-STAGE="$OUT/$NAME"
+APP="$OUT/touchUnlock.app"
 DMG="$OUT/$NAME.dmg"
-rm -rf "$STAGE" "$OUT"/touchunlock-*-macos.dmg
-mkdir -p "$STAGE"
-cp "$BUILT" "$STAGE/touchunlock"
-strip -x "$STAGE/touchunlock"
+rm -rf "$APP" "$OUT"/touchunlock-*-macos.dmg
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BUILT" "$APP/Contents/MacOS/touchunlock"
+strip -x "$APP/Contents/MacOS/touchunlock"
 # nothing published tells the build Mac's user name
-if strings -a "$STAGE/touchunlock" | grep -q "$HOME/"; then
+if strings -a "$APP/Contents/MacOS/touchunlock" | grep -q "$HOME/"; then
     echo "the program has $HOME/ in it:" >&2
-    strings -a "$STAGE/touchunlock" | grep "$HOME/" | head -5 >&2
+    strings -a "$APP/Contents/MacOS/touchunlock" | grep "$HOME/" | head -5 >&2
     exit 1
 fi
-SIGN=${TU_SIGN:-Developer ID Application}
-codesign --force --options runtime --timestamp --identifier dev.keelos.touchunlock --sign "$SIGN" "$STAGE/touchunlock"
-codesign --verify --strict "$STAGE/touchunlock"
-lipo -archs "$STAGE/touchunlock"
+cp mac/Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+cp LICENSE "$APP/Contents/Resources/LICENSE.txt"
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>touchUnlock</string>
+    <key>CFBundleDisplayName</key><string>touchUnlock</string>
+    <key>CFBundleExecutable</key><string>touchunlock</string>
+    <key>CFBundleIdentifier</key><string>dev.keelos.touchunlock</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>$VER</string>
+    <key>CFBundleVersion</key><string>$(git rev-list --count HEAD)</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSHumanReadableCopyright</key><string>© 2026 keelOS. MIT License.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>touchUnlock connects to the Windows PC you unlock, which is on your local network.</string>
+</dict>
+</plist>
+PLIST
+printf 'APPL????' > "$APP/Contents/PkgInfo"
 
+SIGN=${TU_SIGN:-Developer ID Application}
+PROFILE=${TU_NOTARY:-macrdp-notary}
+codesign --force --options runtime --timestamp --sign "$SIGN" "$APP"
+codesign --verify --deep --strict "$APP"
+lipo -archs "$APP/Contents/MacOS/touchunlock"
+# The app is notarized by itself and stapled, so a copy in /Applications opens offline too
+# (the dmg's ticket covers it only while it is checked from the dmg or online).
+if [ -z "${TU_NO_NOTARY:-}" ]; then
+    ditto -c -k --keepParent "$APP" "$OUT/$NAME-app.zip"
+    xcrun notarytool submit "$OUT/$NAME-app.zip" --keychain-profile "$PROFILE" --wait
+    rm -f "$OUT/$NAME-app.zip"
+    xcrun stapler staple "$APP"
+fi
+
+STAGE="$OUT/$NAME"
+rm -rf "$STAGE" && mkdir -p "$STAGE"
+ditto "$APP" "$STAGE/touchUnlock.app"
 cp LICENSE "$STAGE/LICENSE.txt"
 cat > "$STAGE/README.txt" <<TXT
-touchUnlock $VER ($COMMIT) for macOS 12 or later (Apple Silicon and Intel)
+touchUnlock $VER ($COMMIT) for macOS 13 or later (Apple Silicon and Intel)
 用这台 Mac 的 Touch ID 解锁旁边的 Windows。
 
-安装：打开「终端」，运行
-    sudo /Volumes/touchUnlock/touchunlock install
-程序会装到 /usr/local/bin/touchunlock。
+安装：把 touchUnlock 拖进「应用程序」，从那里打开。
+然后在窗口里：生成密钥 → 把配对命令拿到 Windows 上运行 → 填 Windows 的地址 → 解锁。
+升级：窗口里的「检查更新」。
 
-然后：
-    touchunlock keygen                  生成密钥；把输出的公钥拿到 Windows 上 pair
-    touchunlock set-host <Windows 地址>
-    touchunlock unlock                  Windows 锁屏时运行，按 Touch ID 解锁
-
-升级：sudo touchunlock update
-
-Install: in Terminal, run  sudo /Volumes/touchUnlock/touchunlock install
-Update:  sudo touchunlock update
+Install: drag touchUnlock into Applications and open it from there.
+Update:  Check for Updates in its window.
 
 Windows 端和说明 / the Windows side and the manual:
 https://github.com/keelos-dev/touchUnlock
 TXT
-hdiutil create -quiet -volname touchUnlock -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG"
+# The window's layout is dmgbuild's (tools/dmg-settings-macos.py), in a venv of its own
+# (Python 3.11+; no Finder scripting, so no Automation prompt).
+VENV=$HOME/Library/Caches/touchunlock-dmgbuild
+if [ ! -x "$VENV/bin/dmgbuild" ]; then
+    python3.11 -m venv "$VENV" && "$VENV/bin/pip" install -q dmgbuild==1.6.7
+fi
+"$VENV/bin/dmgbuild" -s tools/dmg-settings-macos.py -D stage="$STAGE" touchUnlock "$DMG"
 rm -rf "$STAGE"
 codesign --force --timestamp --sign "$SIGN" "$DMG"
 if [ -z "${TU_NO_NOTARY:-}" ]; then
-    xcrun notarytool submit "$DMG" --keychain-profile "${TU_NOTARY:-macrdp-notary}" --wait
+    xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait
     xcrun stapler staple "$DMG"
-    # Gatekeeper's word on it
+    # Gatekeeper's word on both
     spctl -a -vv -t open --context context:primary-signature "$DMG" 2>&1 | tee "$OUT/spctl.txt"
-    grep -q "Notarized Developer ID" "$OUT/spctl.txt" || { echo "spctl: not Notarized Developer ID" >&2; exit 1; }
+    spctl -a -vv "$APP" 2>&1 | tee -a "$OUT/spctl.txt"
+    [ "$(grep -c "Notarized Developer ID" "$OUT/spctl.txt")" = 2 ] || { echo "spctl: not both Notarized Developer ID" >&2; exit 1; }
 fi
-# What changed, for `touchunlock update` to list: the newest 400 commits.
+# What changed, for Check for Updates to list: the newest 400 commits.
 git log -400 --format='%h%x09%cI%x09%s' | python3 -c '
 import json, sys
 out = []

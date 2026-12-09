@@ -1,11 +1,11 @@
 #!/bin/sh
 # Publishes the dmg tools/package-macos.sh made as a GitHub release of its own, with
-# changelog-macos.json beside it (`touchunlock update` lists what changed from it).
+# changelog-macos.json beside it (Check for Updates lists what changed from it).
 #
 #   tools/package-macos.sh && tools/publish-macos.sh          a release
 #   tools/package-macos.sh && tools/publish-macos.sh --pre    a pre-release
 #
-# `touchunlock update` takes the newest -macos.dmg of the releases; `update --pre` of the
+# Check for Updates takes the newest -macos.dmg of the releases; `touchunlock update --pre` of the
 # releases and pre-releases together. A pre-release found good becomes a release by taking
 # its mark off at GitHub: the same dmg.
 set -eu
@@ -29,8 +29,8 @@ NOTES=$(mktemp)
 trap 'rm -f "$NOTES"' EXIT
 if [ -n "${TU_NOTES:-}" ]; then cat "$TU_NOTES" > "$NOTES"; printf '\n' >> "$NOTES"; fi
 cat >> "$NOTES" <<TXT
-macOS 12 or later (Apple Silicon and Intel): $(basename "$DMG"), signed and notarized.
-安装：打开 dmg，在「终端」运行 \`sudo /Volumes/touchUnlock/touchunlock install\`。以后升级：\`sudo touchunlock update\`。
+macOS 13 or later (Apple Silicon and Intel): $(basename "$DMG"), signed and notarized.
+安装：打开 dmg，把 touchUnlock 拖进「应用程序」。以后升级：窗口里的「检查更新」。
 sha256 $SHA
 TXT
 PRE=

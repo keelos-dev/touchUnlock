@@ -57,22 +57,22 @@ final class UpdaterTests: XCTestCase {
         XCTAssertTrue(unknown.more)
     }
 
-    func testPutReplacesAtomically() throws {
+    func testSwapPutsTheNewAppInPlace() throws {
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("touchunlock-put-\(UUID().uuidString)")
+            .appendingPathComponent("touchunlock-swap-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let source = directory.appendingPathComponent("new")
-        let target = directory.appendingPathComponent("bin/touchunlock")
-        try Data("new".utf8).write(to: source)
+        let files = FileManager.default
+        let app = directory.appendingPathComponent("Applications/touchUnlock.app")
+        let new = directory.appendingPathComponent("work/touchUnlock.app")
+        for (bundle, text) in [(app, "old"), (new, "new")] {
+            try files.createDirectory(at: bundle.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: bundle.appendingPathComponent("Contents/version"))
+        }
+        try Data("gone".utf8).write(to: app.appendingPathComponent("Contents/only-in-old"))
 
-        try Updater.put(source, at: target, retry: "")
-        try Data("newer".utf8).write(to: source)
-        try Updater.put(source, at: target, retry: "")
+        try Updater.swap(new, for: app, aside: directory.appendingPathComponent("work/old.app"))
 
-        XCTAssertEqual(try Data(contentsOf: target), Data("newer".utf8))
-        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: target.path)[.posixPermissions] as? Int, 0o755)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: target.deletingLastPathComponent().path),
-                       ["touchunlock"])
+        XCTAssertEqual(try Data(contentsOf: app.appendingPathComponent("Contents/version")), Data("new".utf8))
+        XCTAssertFalse(files.fileExists(atPath: app.appendingPathComponent("Contents/only-in-old").path))
     }
 }
