@@ -34,7 +34,7 @@ if (-not (Test-Path $vcvars)) { throw "no C++ tools in '$vs' (set TU_VS)" }
 
 $build = Join-Path $Root 'out\build-windows'
 if (Test-Path $build) { Remove-Item -Recurse -Force $build }
-cmd /c "`"$vcvars`" >nul && cmake -S . -B `"$build`" -G Ninja -DCMAKE_BUILD_TYPE=Release -DTU_VERSION=$full && cmake --build `"$build`""
+cmd /c "`"$vcvars`" >nul 2>nul && cmake -S . -B `"$build`" -G Ninja -DCMAKE_BUILD_TYPE=Release -DTU_VERSION=$full && cmake --build `"$build`""
 if ($LASTEXITCODE -ne 0) { throw 'build failed' }
 
 $exe = Join-Path $build 'bin\TouchUnlock.exe'
