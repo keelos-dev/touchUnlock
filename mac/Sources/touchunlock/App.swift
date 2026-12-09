@@ -306,13 +306,20 @@ struct UpdateSheet: View {
         case .upToDate:
             Text("版本 \(BuildInfo.version)").foregroundColor(.secondary)
         case .found(let found), .installing(let found):
-            Text("\(found.version)\n现在是 \(BuildInfo.version)")
-                .font(.callout).foregroundColor(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("新版本 \(found.version.replacingOccurrences(of: "touchunlock-", with: ""))")
+                Text("现在是 \(BuildInfo.version)")
+            }
+            .font(.callout)
+            .foregroundColor(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
             if !found.changes.isEmpty {
+                // (a ScrollView in a sheet takes no height by itself)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(Array(found.changes.enumerated()), id: \.offset) { _, change in
                             Text("· \(change)").font(.callout)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         if found.more {
                             Text("· ……").font(.callout)
@@ -320,7 +327,7 @@ struct UpdateSheet: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxHeight: 160)
+                .frame(height: min(180, CGFloat(found.changes.count + (found.more ? 1 : 0)) * 40))
             }
             if case .installing = model.update {
                 HStack(spacing: 6) {
@@ -331,6 +338,7 @@ struct UpdateSheet: View {
         case .installed(let found):
             Text("\(found.version) 已经装好，重新打开后生效。")
                 .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
         case .failed(let why):
             Text(why).font(.callout).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
