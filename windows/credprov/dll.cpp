@@ -5,6 +5,7 @@
 #include <new>
 
 #include "common.h"
+#include "log.h"
 #include "provider.h"
 
 namespace tu {
@@ -65,6 +66,7 @@ void DllRelease() { InterlockedDecrement(&g_dllRefs); }
 BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(instance);
+        tu::log::SetFileName(L"credprov.log");  // no file I/O here: loader lock
     }
     return TRUE;
 }
@@ -76,6 +78,7 @@ STDAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, void** ppv) {
         return E_POINTER;
     }
     *ppv = nullptr;
+    tu::log::Write(L"credprov: DllGetClassObject in process " + std::to_wstring(GetCurrentProcessId()));
     if (rclsid != tu::kProviderClsid) {
         return CLASS_E_CLASSNOTAVAILABLE;
     }

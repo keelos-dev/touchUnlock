@@ -13,11 +13,13 @@
 #include "log.h"
 #include "net_server.h"
 #include "pipe_server.h"
+#include "protocol.h"
+#include "version.h"
 
 namespace {
 
-constexpr wchar_t kServiceName[] = L"TouchUnlock";
-constexpr uint16_t kTcpPort = 47823;
+using tu::kServiceName;
+using tu::kTcpPort;
 
 SERVICE_STATUS_HANDLE g_statusHandle = nullptr;
 HANDLE g_stopEvent = nullptr;
@@ -62,7 +64,7 @@ void WINAPI ServiceMain(DWORD, LPWSTR*) {
         return;
     }
     ReportStatus(SERVICE_RUNNING);
-    tu::log::Write(L"service started");
+    tu::log::Write(std::wstring(L"service started, version ") + tu::kVersion);
     const bool ok = RunServers();
     tu::log::Write(ok ? L"service stopped" : L"service failed to start servers");
     ReportStatus(SERVICE_STOPPED, ok ? NO_ERROR : ERROR_SERVICE_SPECIFIC_ERROR);
@@ -76,7 +78,7 @@ BOOL WINAPI ConsoleCtrlHandler(DWORD) {
 int RunConsole() {
     tu::log::EnableConsole();
     SetConsoleCtrlHandler(ConsoleCtrlHandler, TRUE);
-    tu::log::Write(L"console mode, Ctrl+C to stop");
+    tu::log::Write(std::wstring(L"console mode, version ") + tu::kVersion + L", Ctrl+C to stop");
     return RunServers() ? 0 : 1;
 }
 
@@ -90,7 +92,7 @@ void PrintUsage() {
              L"  TouchUnlockService status                    show configuration\n"
              L"  TouchUnlockService clear                     remove public key and password\n"
              L"  TouchUnlockService run                       run in console for debugging\n"
-             L"Without arguments it runs as the Windows service (registered by install.ps1).\n");
+             L"Without arguments it runs as the Windows service (installed by TouchUnlock.exe).\n");
 }
 
 }  // namespace

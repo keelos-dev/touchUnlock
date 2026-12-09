@@ -71,7 +71,13 @@ std::wstring PeerName(const sockaddr_storage& addr) {
     wchar_t host[NI_MAXHOST] = L"?";
     GetNameInfoW(reinterpret_cast<const sockaddr*>(&addr), sizeof(addr), host, NI_MAXHOST, nullptr,
                  0, NI_NUMERICHOST);
-    return host;
+    // The dual-stack socket reports IPv4 peers as "::ffff:a.b.c.d"; show them plainly.
+    constexpr wchar_t kMappedPrefix[] = L"::ffff:";
+    const std::wstring name = host;
+    if (name.rfind(kMappedPrefix, 0) == 0 && name.find(L'.') != std::wstring::npos) {
+        return name.substr(wcslen(kMappedPrefix));
+    }
+    return name;
 }
 
 }  // namespace
@@ -209,8 +215,12 @@ void NetServer::HandleClient(SOCKET client, const std::wstring& peer) {
         HandlePairing(client, peer);
         return;
     }
-    if (!pipes_.HasClients()) {
-        log::Write(L"net: " + peer + L" rejected, workstation not locked");
+    // Only a locked session is unlocked: the lock screen provider is also loaded at the
+    // boot sign-in screen (CPUS_LOGON), where nobody is logged on yet.
+    const bool locked = pairing::ConsoleLocked();
+    if (!locked || !pipes_.HasClients()) {
+        log::Write(L"net: " + peer + (locked ? L" rejected, locked but the lock screen provider is not connected"
+                                             : L" rejected, console session not locked"));
         SendLine(client, "ERR not-locked");
         return;
     }
@@ -294,6 +304,7 @@ void NetServer::HandlePairing(SOCKET client, const std::wstring& peer) {
         SendLine(client, "ERR pair-failed");
         return;
     }
+    config::SaveMacName(macName);
     log::Write(L"net: paired with " + peer);
     SendLine(client, "OK");
 }

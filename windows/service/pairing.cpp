@@ -12,9 +12,9 @@ namespace {
 
 constexpr DWORD kNoSession = 0xFFFFFFFF;
 
-// The console session when a user is logged on there and it is not locked,
-// else kNoSession.
-DWORD UnlockedConsoleSession() {
+// The console session when a user is logged on there and its lock state is
+// wantedFlags (WTS_SESSIONSTATE_UNLOCK or WTS_SESSIONSTATE_LOCK), else kNoSession.
+DWORD ConsoleSessionIn(LONG wantedFlags) {
     const DWORD session = WTSGetActiveConsoleSessionId();
     if (session == kNoSession) {
         return kNoSession;
@@ -25,18 +25,21 @@ DWORD UnlockedConsoleSession() {
                                      &bytes)) {
         return kNoSession;
     }
-    bool unlocked = false;
+    bool matches = false;
     if (bytes >= sizeof(WTSINFOEXW)) {
         const auto* info = reinterpret_cast<const WTSINFOEXW*>(buffer);
         if (info->Level == 1) {
             const WTSINFOEX_LEVEL1_W& level1 = info->Data.WTSInfoExLevel1;
-            unlocked = level1.SessionState == WTSActive &&
-                       level1.SessionFlags == WTS_SESSIONSTATE_UNLOCK && level1.UserName[0] != L'\0';
+            // A locked console session may report WTSActive or WTSConnected.
+            const bool attached = level1.SessionState == WTSActive || level1.SessionState == WTSConnected;
+            matches = attached && level1.SessionFlags == wantedFlags && level1.UserName[0] != L'\0';
         }
     }
     WTSFreeMemory(buffer);
-    return unlocked ? session : kNoSession;
+    return matches ? session : kNoSession;
 }
+
+DWORD UnlockedConsoleSession() { return ConsoleSessionIn(WTS_SESSIONSTATE_UNLOCK); }
 
 }  // namespace
 
@@ -101,6 +104,8 @@ std::wstring DisplayName(const std::string& utf8, size_t maxChars) {
 }
 
 bool ConsoleUnlocked() { return UnlockedConsoleSession() != kNoSession; }
+
+bool ConsoleLocked() { return ConsoleSessionIn(WTS_SESSIONSTATE_LOCK) != kNoSession; }
 
 Answer AskUser(const std::wstring& macName, const std::vector<BYTE>& x963) {
     const DWORD session = UnlockedConsoleSession();

@@ -66,7 +66,7 @@ void PackString(const std::wstring& s, BYTE* base, size_t* offset, UNICODE_STRIN
 
 }  // namespace
 
-HRESULT BuildUnlockSerialization(const PendingLogon& logon,
+HRESULT BuildUnlockSerialization(const PendingLogon& logon, CREDENTIAL_PROVIDER_USAGE_SCENARIO scenario,
                                  CREDENTIAL_PROVIDER_CREDENTIAL_SERIALIZATION* pcpcs) {
     std::wstring password;
     HRESULT hr = ProtectPassword(logon.password, &password);
@@ -94,7 +94,8 @@ HRESULT BuildUnlockSerialization(const PendingLogon& logon,
     }
     ZeroMemory(buffer, total);
     auto* unlock = reinterpret_cast<KERB_INTERACTIVE_UNLOCK_LOGON*>(buffer);
-    unlock->Logon.MessageType = KerbWorkstationUnlockLogon;
+    unlock->Logon.MessageType =
+        scenario == CPUS_UNLOCK_WORKSTATION ? KerbWorkstationUnlockLogon : KerbInteractiveLogon;
     size_t offset = sizeof(KERB_INTERACTIVE_UNLOCK_LOGON);
     PackString(logon.domain, buffer, &offset, &unlock->Logon.LogonDomainName);
     PackString(logon.user, buffer, &offset, &unlock->Logon.UserName);

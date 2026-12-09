@@ -3,6 +3,7 @@
 #include <shlwapi.h>
 
 #include "kerb_logon.h"
+#include "log.h"
 
 namespace tu {
 namespace {
@@ -15,7 +16,7 @@ constexpr wchar_t kFailedText[] =
 
 }  // namespace
 
-Credential::Credential() { DllAddRef(); }
+Credential::Credential(CREDENTIAL_PROVIDER_USAGE_SCENARIO scenario) : scenario_(scenario) { DllAddRef(); }
 Credential::~Credential() { DllRelease(); }
 
 void Credential::SetPending(PendingLogon&& logon) {
@@ -117,7 +118,8 @@ IFACEMETHODIMP Credential::GetSerialization(CREDENTIAL_PROVIDER_GET_SERIALIZATIO
         *pcpsiOptionalStatusIcon = CPSI_WARNING;
         return SHStrDupW(kNotReadyText, ppszOptionalStatusText);
     }
-    const HRESULT hr = BuildUnlockSerialization(*logon, pcpcs);
+    const HRESULT hr = BuildUnlockSerialization(*logon, scenario_, pcpcs);
+    log::Write(L"credprov: GetSerialization, hr " + std::to_wstring(static_cast<long>(hr)));
     if (SUCCEEDED(hr)) {
         *pcpgsr = CPGSR_RETURN_CREDENTIAL_FINISHED;
     }
@@ -129,6 +131,7 @@ IFACEMETHODIMP Credential::ReportResult(NTSTATUS ntsStatus, NTSTATUS,
                                         CREDENTIAL_PROVIDER_STATUS_ICON* pcpsiOptionalStatusIcon) {
     *ppszOptionalStatusText = nullptr;
     *pcpsiOptionalStatusIcon = CPSI_NONE;
+    log::Write(L"credprov: ReportResult, status " + std::to_wstring(static_cast<long>(ntsStatus)));
     if (ntsStatus == 0) {
         return S_OK;
     }

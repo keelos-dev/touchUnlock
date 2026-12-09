@@ -3,6 +3,7 @@
 #include <optional>
 #include <vector>
 
+#include "log.h"
 #include "protocol.h"
 
 namespace tu {
@@ -72,13 +73,24 @@ void PipeClient::Stop() {
 }
 
 void PipeClient::Run() {
+    log::Write(L"credprov: pipe thread started");
+    DWORD lastError = ERROR_SUCCESS;  // log a failure once, not every retry
     for (;;) {
         HANDLE pipe = CreateFileW(kPipeName, GENERIC_READ | FILE_WRITE_ATTRIBUTES, 0, nullptr,
                                   OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+        if (pipe == INVALID_HANDLE_VALUE && GetLastError() != lastError) {
+            lastError = GetLastError();
+            log::Write(L"credprov: cannot open the service pipe, error " + std::to_wstring(lastError));
+        }
         if (pipe != INVALID_HANDLE_VALUE) {
+            lastError = ERROR_SUCCESS;
             DWORD mode = PIPE_READMODE_MESSAGE;
-            const bool usable = IsServerTrusted(pipe) &&
-                                SetNamedPipeHandleState(pipe, &mode, nullptr, nullptr);
+            const bool trusted = IsServerTrusted(pipe);
+            const bool usable = trusted && SetNamedPipeHandleState(pipe, &mode, nullptr, nullptr);
+            log::Write(trusted ? (usable ? L"credprov: connected to the service"
+                                         : L"credprov: SetNamedPipeHandleState failed, error " +
+                                               std::to_wstring(GetLastError()))
+                               : L"credprov: pipe server is not in session 0, ignored");
             const bool keepRunning = !usable || ReadMessages(pipe);
             CloseHandle(pipe);
             if (!keepRunning) {

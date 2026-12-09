@@ -28,6 +28,10 @@ std::wstring DisplayName(const std::string& utf8, size_t maxChars);
 // by anyone standing in front of the PC.
 bool ConsoleUnlocked();
 
+// True while a user is logged on at the console and that session is locked: the
+// only time an unlock is handed out (not at the boot sign-in screen).
+bool ConsoleLocked();
+
 enum class Answer { Accepted, Rejected, TimedOut, Unavailable };
 
 // Asks the user at the console whether to pair with this Mac. Blocks until they

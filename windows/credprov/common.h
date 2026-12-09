@@ -5,7 +5,7 @@
 
 namespace tu {
 
-// {7C3B5E2A-9F4D-4C61-8A2E-3D5B1F0C9E47} — must match scripts/install.ps1.
+// {7C3B5E2A-9F4D-4C61-8A2E-3D5B1F0C9E47} — must match kProviderClsidString in windows/common/protocol.h.
 inline constexpr CLSID kProviderClsid = {
     0x7c3b5e2a, 0x9f4d, 0x4c61, {0x8a, 0x2e, 0x3d, 0x5b, 0x1f, 0x0c, 0x9e, 0x47}};
 

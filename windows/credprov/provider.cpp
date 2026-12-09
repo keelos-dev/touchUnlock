@@ -3,6 +3,9 @@
 #include <shlwapi.h>
 
 #include <new>
+#include <string>
+
+#include "log.h"
 
 namespace tu {
 namespace {
@@ -65,11 +68,17 @@ IFACEMETHODIMP Provider::QueryInterface(REFIID riid, void** ppv) {
 }
 
 IFACEMETHODIMP Provider::SetUsageScenario(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus, DWORD) {
-    if (cpus != CPUS_UNLOCK_WORKSTATION) {
-        return E_NOTIMPL;  // logon, CredUI etc. are not supported
+    // Windows 10 shows the lock screen as CPUS_LOGON; older Windows as CPUS_UNLOCK_WORKSTATION.
+    // The service only hands out the credential while the console session is locked, so
+    // CPUS_LOGON at boot (nobody signed in) never gets one.
+    const bool used = cpus == CPUS_LOGON || cpus == CPUS_UNLOCK_WORKSTATION;
+    log::Write(L"credprov: SetUsageScenario " + std::to_wstring(static_cast<int>(cpus)) +
+               (used ? L"" : L" (not used)"));
+    if (!used) {
+        return E_NOTIMPL;  // CredUI, change password etc.
     }
     if (credential_ == nullptr) {
-        credential_ = new (std::nothrow) Credential();
+        credential_ = new (std::nothrow) Credential(cpus);
         if (credential_ == nullptr) {
             return E_OUTOFMEMORY;
         }
@@ -134,6 +143,9 @@ IFACEMETHODIMP Provider::GetFieldDescriptorAt(DWORD dwIndex,
 IFACEMETHODIMP Provider::GetCredentialCount(DWORD* pdwCount, DWORD* pdwDefault,
                                             BOOL* pbAutoLogonWithDefault) {
     const bool ready = credential_ != nullptr && credential_->HasPending();
+    if (ready) {
+        log::Write(L"credprov: GetCredentialCount, auto-logon with the Touch ID credential");
+    }
     *pdwCount = credential_ != nullptr ? 1 : 0;
     *pdwDefault = ready ? 0 : CREDENTIAL_PROVIDER_NO_DEFAULT;
     *pbAutoLogonWithDefault = ready ? TRUE : FALSE;
@@ -149,6 +161,7 @@ IFACEMETHODIMP Provider::GetCredentialAt(DWORD dwIndex, ICredentialProviderCrede
 }
 
 void Provider::OnLogonReceived(PendingLogon&& logon) {
+    log::Write(L"credprov: credential received for " + logon.domain + L"\\" + logon.user);
     credential_->SetPending(std::move(logon));
 
     ICredentialProviderEvents* events = nullptr;
@@ -160,6 +173,9 @@ void Provider::OnLogonReceived(PendingLogon&& logon) {
         if (events != nullptr) {
             events->AddRef();
         }
+    }
+    if (events == nullptr) {
+        log::Write(L"credprov: no Advise yet, credential kept for GetCredentialCount");
     }
     if (events != nullptr) {
         events->CredentialsChanged(context);  // LogonUI re-queries GetCredentialCount

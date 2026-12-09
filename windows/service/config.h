@@ -29,8 +29,18 @@ void Wipe(std::wstring& secret);
 bool SavePublicKey(const std::vector<BYTE>& x963);
 std::optional<std::vector<BYTE>> LoadPublicKey();
 
-// Removes the paired public key only (the stored password stays).
+// Removes the paired public key (and its Mac name) only; the stored password stays.
 bool ClearPublicKey();
+
+// Name of the paired Mac as shown in the pairing dialog (display only).
+bool SaveMacName(const std::wstring& name);
+std::optional<std::wstring> LoadMacName();
+
+// The stored user name, without touching the password.
+std::optional<std::wstring> LoadUser();
+
+// Checks a local account password with LogonUser: ERROR_SUCCESS or the Win32 error.
+DWORD VerifyLocalLogon(const std::wstring& user, const std::wstring& password);
 
 bool SaveCredential(const std::wstring& user, const std::wstring& password);
 std::optional<Credential> LoadCredential();

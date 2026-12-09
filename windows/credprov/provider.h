@@ -10,7 +10,7 @@
 
 namespace tu {
 
-// Credential provider active only for CPUS_UNLOCK_WORKSTATION. When the
+// Credential provider for the lock screen (CPUS_LOGON on Windows 10, CPUS_UNLOCK_WORKSTATION before). When the
 // service pushes a credential, it raises CredentialsChanged and reports
 // auto-logon so LogonUI serializes our tile immediately.
 class Provider final : public ICredentialProvider {

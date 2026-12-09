@@ -10,6 +10,7 @@ namespace {
 constexpr wchar_t kRegKey[] = L"SOFTWARE\\touchUnlock";
 constexpr wchar_t kValuePublicKey[] = L"PublicKey";
 constexpr wchar_t kValueUser[] = L"User";
+constexpr wchar_t kValueMacName[] = L"MacName";
 // "L$" prefix: local-only LSA secret, readable by Administrators/SYSTEM only.
 constexpr wchar_t kLsaSecretName[] = L"L$touchUnlock_Password";
 constexpr size_t kP256X963Size = 65;
@@ -144,8 +145,40 @@ std::optional<std::vector<BYTE>> LoadPublicKey() {
 }
 
 bool ClearPublicKey() {
+    RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, kRegKey, kValueMacName);  // display only
     const LSTATUS rc = RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, kRegKey, kValuePublicKey);
     return rc == ERROR_SUCCESS || rc == ERROR_FILE_NOT_FOUND;
+}
+
+bool SaveMacName(const std::wstring& name) {
+    const DWORD size = static_cast<DWORD>((name.size() + 1) * sizeof(wchar_t));
+    return SetRegValue(kValueMacName, REG_SZ, name.c_str(), size);
+}
+
+std::optional<std::wstring> LoadMacName() {
+    auto data = GetRegValue(kValueMacName, RRF_RT_REG_SZ);
+    if (!data) {
+        return std::nullopt;
+    }
+    return std::wstring(reinterpret_cast<const wchar_t*>(data->data()));
+}
+
+std::optional<std::wstring> LoadUser() {
+    auto data = GetRegValue(kValueUser, RRF_RT_REG_SZ);
+    if (!data) {
+        return std::nullopt;
+    }
+    return std::wstring(reinterpret_cast<const wchar_t*>(data->data()));
+}
+
+DWORD VerifyLocalLogon(const std::wstring& user, const std::wstring& password) {
+    HANDLE token = nullptr;
+    if (!LogonUserW(user.c_str(), L".", password.c_str(), LOGON32_LOGON_INTERACTIVE,
+                    LOGON32_PROVIDER_DEFAULT, &token)) {
+        return GetLastError();
+    }
+    CloseHandle(token);
+    return ERROR_SUCCESS;
 }
 
 bool SaveCredential(const std::wstring& user, const std::wstring& password) {

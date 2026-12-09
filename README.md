@@ -16,6 +16,34 @@ Mac: touchUnlock.app   ──TCP 47823──▶ TouchUnlockService (SYSTEM)
 
 ## Windows 端
 
+一个文件 `TouchUnlock.exe`：配置窗口，同时负责安装、升级和卸载（服务和锁屏组件都在它里面）。Windows 10/11 x64。
+
+### 安装
+
+从 [Releases](https://github.com/keelos-dev/touchUnlock/releases) 下载最新的 `touchunlock-…-windows-x64.exe`，运行它（会要管理员权限），点「安装」。
+没有代码签名，第一次运行时 SmartScreen 可能会警告：点「详细信息」→「仍要运行」。
+
+装好后在开始菜单里有 touchUnlock，「应用和功能」里也能卸载。文件在 `C:\Program Files\touchUnlock`。
+
+### 使用
+
+打开 touchUnlock（每次都会要管理员权限：读取保存的密码需要）：
+
+1. **Windows 密码**：填本地账户的用户名和密码，点「验证并保存」。改了 Windows 密码以后要重新保存。
+2. **配对**：保持 Windows 登录、不锁屏，在 Mac 上打开 touchUnlock 点「配对」，Windows 上弹出确认框，核对配对码后点「确定」。窗口里的「已配对的 Mac」会自己刷新。
+3. **删除配对**：换一台 Mac、或 Mac 上重新生成了密钥时用。保存的密码保留。
+
+### 升级
+
+窗口里的「检查更新」（勾「包括测试版」也看 pre-release），有新版本时点「升级」。
+下载的文件要和 GitHub 给出的 SHA-256 一致才会运行；新版本装好后窗口会自己重新打开。
+（没有代码签名，所以这只能防下载损坏，防不了 GitHub 账号被盗后发布的假版本。）
+
+### 命令行
+
+服务程序也能在管理员终端里直接用（`C:\Program Files\touchUnlock\TouchUnlockService.exe`）：
+`set-credential <用户名>`、`status`、`unpair`、`pair <公钥>`（手动配对）、`clear`（清掉公钥和密码）、`run`（控制台调试运行，先停服务）。
+
 ### 编译
 
 需要 Visual Studio（C++ 桌面开发，自带 CMake 和 Ninja）。在 "x64 Native Tools Command Prompt" 中：
@@ -25,32 +53,25 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
-产物：`build\TouchUnlockService.exe`、`build\TouchUnlockCredProv.dll`（静态 CRT，无需 VC 运行库）。
+产物在 `build\bin\`：`TouchUnlock.exe`（内嵌另外两个）、`TouchUnlockService.exe`、`TouchUnlockCredProv.dll`。静态 CRT，不需要 VC 运行库。
+只支持 Ninja 这类单配置生成器（TouchUnlock.exe 按固定路径嵌入另外两个文件）。本机同时装有 VS 18 Community 和 Insiders 时，VS 生成器也会挑错 MSBuild。
 
-> 本机同时装有 VS 18 Community 和 Insiders 时，VS 生成器会挑错 MSBuild，所以用 Ninja。
+自己编译的版本号是 `0.3-dev`，「检查更新」会把任何正式版本都当作更新。
 
-### 安装（管理员 PowerShell）
+### 发布
 
-```powershell
-.\windows\scripts\install.ps1
-& "$env:ProgramFiles\touchUnlock\TouchUnlockService.exe" set-credential <本地用户名>
-& "$env:ProgramFiles\touchUnlock\TouchUnlockService.exe" status
-```
-
-然后在 Mac 上打开 touchUnlock 配对（见下面）。其他命令：`unpair` 忘掉已配对的 Mac（保留密码），`pair <公钥>` 手动配对，`clear` 清掉公钥和密码。
-从旧版本升级时重新运行一次 `install.ps1`：它会加上查找用的 UDP 防火墙规则。
-
-`set-credential` 会先用 `LogonUser` 验证密码再保存。改了 Windows 密码后要重新运行。
-
-### 卸载
+提交并 push 后：
 
 ```powershell
-.\windows\scripts\uninstall.ps1
+tools\package-windows.ps1     # out\touchunlock-<ver>-<commit>-<time>-windows-x64.exe
+tools\publish-windows.ps1     # 单独一个 GitHub release；-Pre 发测试版
 ```
+
+版本号的主次部分取自 Mac 的 `Version.swift`，两边共用。
 
 ### 调试
 
-- 日志：`C:\ProgramData\touchUnlock\service.log`
+- 日志：`C:\ProgramData\touchUnlock\service.log`（窗口里「打开日志」）。
 - 控制台运行：先 `Stop-Service TouchUnlock`，再 `TouchUnlockService.exe run`。
 
 ## Mac 端
@@ -125,7 +146,7 @@ swift test                  # 用软件密钥和本地假服务端走一遍协�
 
 - 在没有 Touch ID 的 Mac mini M4 上测过：界面、查找和配对、全局快捷键、协议（都对着本地假服务端）、升级。Secure Enclave 密钥在 ad-hoc 签名和 Developer ID 签名下都能创建和使用。
 - 待在带 Touch ID 的 Mac 上实测：Touch ID 弹窗，以及和 Windows 端的联调。
-- Windows 端的查找和网络配对（确认框）是在 Mac 上写的，还没有在 Windows 上编译和运行过。
+- Windows 端的查找和网络配对（确认框）已在 Windows 上编译通过，还没有和 Mac 联调。
 
 ## 注意
 

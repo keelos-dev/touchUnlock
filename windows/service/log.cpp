@@ -11,8 +11,9 @@ namespace {
 
 std::mutex g_mutex;
 bool g_console = false;
+std::wstring g_fileName = L"service.log";
 
-std::wstring LogFilePath() {
+std::wstring LogDirectory() {
     PWSTR programData = nullptr;
     if (FAILED(SHGetKnownFolderPath(FOLDERID_ProgramData, 0, nullptr, &programData))) {
         return L"";
@@ -20,10 +21,15 @@ std::wstring LogFilePath() {
     std::wstring dir = std::wstring(programData) + L"\\touchUnlock";
     CoTaskMemFree(programData);
     CreateDirectoryW(dir.c_str(), nullptr);  // ok if it already exists
-    return dir + L"\\service.log";
+    return dir;
 }
 
 }  // namespace
+
+void SetFileName(const wchar_t* fileName) {
+    std::lock_guard lock(g_mutex);
+    g_fileName = fileName;
+}
 
 void EnableConsole() {
     std::lock_guard lock(g_mutex);
@@ -45,10 +51,11 @@ void Write(const std::wstring& message) {
         fflush(stdout);
     }
 
-    static const std::wstring path = LogFilePath();
-    if (path.empty()) {
+    static const std::wstring dir = LogDirectory();
+    if (dir.empty()) {
         return;
     }
+    const std::wstring path = dir + L"\\" + g_fileName;
     FILE* f = nullptr;
     if (_wfopen_s(&f, path.c_str(), L"a, ccs=UTF-8") == 0 && f != nullptr) {
         fwprintf(f, L"%s", line.c_str());

@@ -19,7 +19,7 @@ enum FieldId : DWORD {
 // until LogonUI asks for it via GetSerialization.
 class Credential final : public ICredentialProviderCredential {
 public:
-    Credential();
+    explicit Credential(CREDENTIAL_PROVIDER_USAGE_SCENARIO scenario);
     Credential(const Credential&) = delete;
     Credential& operator=(const Credential&) = delete;
 
@@ -63,6 +63,7 @@ private:
     std::optional<PendingLogon> TakePending();
 
     LONG refs_ = 1;
+    const CREDENTIAL_PROVIDER_USAGE_SCENARIO scenario_;
     mutable std::mutex mutex_;
     std::optional<PendingLogon> pending_;
 };

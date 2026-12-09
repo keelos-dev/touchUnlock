@@ -52,13 +52,11 @@ std::wstring ReadPassword(const wchar_t* prompt) {
 }
 
 bool VerifyLocalLogon(const std::wstring& user, const std::wstring& password) {
-    HANDLE token = nullptr;
-    if (!LogonUserW(user.c_str(), L".", password.c_str(), LOGON32_LOGON_INTERACTIVE,
-                    LOGON32_PROVIDER_DEFAULT, &token)) {
-        fwprintf(stderr, L"Password check failed (error %lu). Only local accounts are supported.\n", GetLastError());
+    const DWORD error = config::VerifyLocalLogon(user, password);
+    if (error != ERROR_SUCCESS) {
+        fwprintf(stderr, L"Password check failed (error %lu). Only local accounts are supported.\n", error);
         return false;
     }
-    CloseHandle(token);
     return true;
 }
 
