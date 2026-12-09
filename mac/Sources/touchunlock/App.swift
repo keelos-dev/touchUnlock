@@ -72,6 +72,7 @@ struct MainView: View {
         }
         .padding(22)
         .frame(width: 460)
+        .fixedSize(horizontal: false, vertical: true)
         .onAppear {
             if model.paired == nil && !model.hasSearched { model.search() }
         }
@@ -203,10 +204,24 @@ struct MainView: View {
                     .font(.callout)
                     .foregroundColor(.secondary)
             }
-            DisclosureGroup("找不到？手动填地址", isExpanded: $showsManual) {
-                manualSection.padding(.top, 8)
+            // (not a DisclosureGroup: the window did not grow when one opened, and the
+            // content was cut off; user 2026-12-09)
+            Button {
+                showsManual.toggle()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: showsManual ? "chevron.down" : "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .frame(width: 12)
+                    Text("找不到？手动填地址")
+                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             .font(.callout)
+            if showsManual {
+                manualSection.font(.callout)
+            }
         }
     }
 
