@@ -148,9 +148,8 @@ swift test                  # 用软件密钥和本地假服务端走一遍协�
 
 ### 实测情况
 
-- 在没有 Touch ID 的 Mac mini M4 上测过：界面、查找和配对、全局快捷键、协议（都对着本地假服务端）、升级。Secure Enclave 密钥在 ad-hoc 签名和 Developer ID 签名下都能创建和使用。
-- 待在带 Touch ID 的 Mac 上实测：Touch ID 弹窗，以及和 Windows 端的联调。
-- Windows 端的查找和网络配对（确认框）已在 Windows 上编译通过，还没有和 Mac 联调。
+- 2026-12-09，MacBook Air + Windows（DESKTOP 机，Windows 版 0.3）：查找、网络配对、Touch ID 弹窗、解锁都通过。
+- 只在没有 Touch ID 的 Mac mini 上对着假服务端测过、真机待确认：按键唤醒后自动弹出 Touch ID、Windows 放弃后关掉 Touch ID 对话框（这两项的 Windows 一半还没实现）、地址变化后自动重新找到。
 
 ## 注意
 
